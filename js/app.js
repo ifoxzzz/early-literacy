@@ -498,8 +498,9 @@
 
   // 恢复进度页通用收尾：静默页面也补装楷体；进度页的欢迎弹窗留到启动遮罩收起后再显示
   function resumeSucceeded(isProgress) {
-    // 静默恢复不经过 preloadGlobal，这里单独把字体装上，避免字形回退
-    if (window.Resource && Resource.loadKaitiFont) Resource.loadKaitiFont();
+    // 静默恢复不经过 preloadGlobal，这里单独把字体装上，避免字形回退。
+    // 注意：resource.js 用顶层 const 声明，不会挂到 window 上，只能用 typeof 探测
+    if (typeof Resource !== "undefined" && Resource.loadKaitiFont) Resource.loadKaitiFont();
     if (isProgress && resumeWelcomeTask) {
       // 先记录待展示任务，由启动收尾统一弹出，保证孩子先看到恢复出来的页面
       pendingResumeWelcome = resumeWelcomeTask;

@@ -77,8 +77,539 @@
   let giftPicked = [];
   let giftClaimed = false;
   let giftBagRefreshed = false; // 本次打开的礼物袋是否已用过「换一批」（每袋只能用一次）
+  let giftBag = []; // 当前礼物袋里的一批礼物名，用于意外退出后原样恢复
   let giftsReturnView = "quiz";
   let giftShelfMode = "shelf"; // "shelf" 橱窗 / "box" 收纳盒 / "list" 记录
+
+  /* ---------- 意外退出恢复：只保存纯数据，30 分钟内重开链接时按版本与内容校验恢复 ---------- */
+  const RESUME_SCHEMA = 2;
+  const RESUME_TTL_MS = 30 * 60 * 1000; // 恢复有效期：30 分钟内重开链接才回到原页面
+  const RESUME_HEARTBEAT_MS = 30 * 1000; // 停留期间每 30 秒刷新一次活跃时间
+  let resumeView = "";
+  let resumeHeartbeatTimer = 0;
+  let resumeWelcomeTask = null; // 进度页恢复后，点「欢迎回来」时要执行的激活动作
+  let pendingResumeWelcome = null; // 等启动遮罩收起后再显示欢迎弹窗，确保先看到恢复页面
+  let resultBagOpenForSave = null; // 结束页恢复预览期间，保留“礼物袋曾打开”的真实状态
+
+  // 题目只保存字库键，恢复时重新取字库条目，避免快照携带大段重复文本
+  function snapshotQuestion(q) {
+    if (!q) return null;
+    return {
+      target: Quiz.keyOf(q.target),
+      options: q.options.map((opt) => Quiz.keyOf(opt)),
+      wrongPicks: q.wrongPicks || 0,
+      wrongOptions: (q.wrongOptions || []).slice(),
+      helped: !!q.helped,
+      counted: !!q.counted,
+    };
+  }
+
+  // 结束页：题目数据已全部结算，只需保存展示所需数据与礼物袋状态
+  function snapshotResult() {
+    return {
+      total: session.total,
+      stars: session.stars,
+      firstTryCorrect: session.firstTryCorrect,
+      newLearned: session.newLearned.slice(),
+      answers: session.answers.map((a) => ({ c: a.c, pinyin: a.pinyin, ok: !!a.ok })),
+      volumeId: session.volumeId,
+      userName: session.userName,
+      giftPicked: giftPicked.slice(),
+      giftClaimed: giftClaimed,
+      // 恢复预览时礼物袋先保持关闭，这里用临时标记保留“曾经打开”的状态
+      bagOpen:
+        resultBagOpenForSave != null
+          ? resultBagOpenForSave
+          : !$("#gift-dialog").classList.contains("hidden"),
+      bag: giftBag.slice(),
+      bagRefreshed: giftBagRefreshed,
+    };
+  }
+
+  // quizOverride 用于 nextQuestion 已取出下一题、但语音尚在加载的短暂阶段：
+  // 此时内存里的 current 仍是上一题，不能直接用它生成快照
+  function saveResume(name, quizOverride) {
+    if (!views[name]) return;
+    const snapshot = {
+      v: RESUME_SCHEMA,
+      app: String(window.APP_VERSION || ""),
+      at: Date.now(),
+      view: name,
+      userId: Storage.currentId(),
+    };
+    if (name === "writing" && writingVolume) {
+      const markTotal = writingMarkPaths.length || 5;
+      snapshot.volumeId = String(writingVolume.id);
+      // 全亮会立刻进入礼物动画并在结束时复位；不把全亮写进快照，
+      // 避免动画期间退出后恢复成「已全亮但礼物未发放」的死状态
+      snapshot.writing = { markLit: Math.min(writingMarkLit, Math.max(0, markTotal - 1)) };
+    }
+    if (name === "volumeWords" && volumeWordVolume) {
+      snapshot.volumeId = String(volumeWordVolume.id);
+    }
+    if (name === "history") {
+      snapshot.history = { mode: historyMode, tab: historyTab };
+    }
+    if (name === "quiz") {
+      const state = quizOverride || { current: session.current, queue: session.queue };
+      snapshot.quiz = {
+        total: session.total,
+        done: session.done,
+        stars: session.stars,
+        streak: session.streak,
+        firstTryCorrect: session.firstTryCorrect,
+        newLearned: session.newLearned.slice(),
+        answers: session.answers.map((a) => ({
+          c: a.c,
+          pinyin: a.pinyin,
+          ok: !!a.ok,
+        })),
+        optionCount: session.optionCount,
+        volumeId: session.volumeId,
+        current: snapshotQuestion(state.current),
+        queue: state.queue.map(snapshotQuestion),
+      };
+      snapshot.userId = session.userId;
+    }
+    if (name === "result" || (name === "gifts" && giftsReturnView === "result")) {
+      snapshot.result = snapshotResult();
+      if (session.userId) snapshot.userId = session.userId;
+    }
+    if (name === "gifts") {
+      snapshot.gifts = { mode: giftShelfMode, returnView: giftsReturnView };
+    }
+    Storage.saveResume(snapshot);
+  }
+
+  // 页面hide/关闭时再补写一次普通页面；练习页在出题、作答、求助时已逐次保存，
+  // 这里不重写可避免语音加载期间 current 与 queue 的短暂错位
+  function flushResume() {
+    if (resumeView && resumeView !== "quiz") saveResume(resumeView);
+  }
+
+  // 页面可见期间每 30 秒刷新一次活跃时间：孩子长时间停在一道题上也不会让恢复过期。
+  // 心跳只更新时间戳，不重写整份快照，避免与出题的保存竞争
+  function startResumeHeartbeat() {
+    if (resumeHeartbeatTimer) return;
+    resumeHeartbeatTimer = setInterval(() => {
+      if (document.visibilityState === "visible") Storage.touchResume();
+    }, RESUME_HEARTBEAT_MS);
+  }
+
+  window.addEventListener("pagehide", () => {
+    flushResume();
+    Storage.touchResume();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushResume();
+      Storage.touchResume(); // 练习页不重写快照，这里只记下离开时间
+    } else {
+      Storage.touchResume();
+    }
+  });
+
+  // 进度页恢复：先展示页面，再弹出可爱的「欢迎回来」；
+  // 孩子点任意位置后才开始加载资源并播放欢迎语音（同时满足自动播放需要手势的前提）
+  function showResumeWelcome(activate) {
+    const modal = $("#resume-welcome");
+    if (!modal) {
+      activate();
+      return;
+    }
+    modal.classList.remove("hidden");
+    modal.addEventListener(
+      "click",
+      () => {
+        modal.classList.add("hidden");
+        activate();
+      },
+      { once: true }
+    );
+  }
+
+  function restoreQuiz(snapshot, user, options) {
+    const data = snapshot.quiz;
+    if (!user || !data || typeof data !== "object") return false;
+    const volume = window.VOLUMES.find((v) => String(v.id) === String(data.volumeId));
+    if (!volume) return false;
+    const entries = new Map(volume.entries.map((e) => [Quiz.keyOf(e), e]));
+    const isCount = (n) => Number.isInteger(n) && n >= 0;
+    if (
+      !isCount(data.total) || data.total < 1 ||
+      !isCount(data.done) || data.done > data.total ||
+      !isCount(data.stars) || data.stars > data.total ||
+      !isCount(data.streak) || data.streak > data.total ||
+      !isCount(data.firstTryCorrect) || data.firstTryCorrect > data.total ||
+      !Storage.OPTION_VALUES.includes(data.optionCount) ||
+      !Array.isArray(data.queue) || !Array.isArray(data.answers) ||
+      !Array.isArray(data.newLearned)
+    ) {
+      return false;
+    }
+
+    const restoreQuestion = (raw) => {
+      if (!raw || typeof raw !== "object" || typeof raw.target !== "string") return null;
+      if (!Array.isArray(raw.options) || !raw.options.length) return null;
+      if (!isCount(raw.wrongPicks) || !Array.isArray(raw.wrongOptions)) return null;
+      if (raw.wrongOptions.some((key) =>
+        typeof key !== "string" || key === raw.target || !raw.options.includes(key)
+      )) return null;
+      const target = entries.get(raw.target);
+      const options = raw.options.map((key) => entries.get(key));
+      if (!target || options.some((e) => !e)) return null;
+      if (!options.some((e) => Quiz.keyOf(e) === raw.target)) return null;
+      return {
+        target,
+        options,
+        wrongPicks: raw.wrongPicks,
+        wrongOptions: raw.wrongOptions.slice(),
+        helped: !!raw.helped,
+        counted: !!raw.counted,
+      };
+    };
+
+    const queue = data.queue.map(restoreQuestion);
+    if (queue.some((q) => !q)) return false;
+    const current = data.current == null ? null : restoreQuestion(data.current);
+    if (data.current != null && !current) return false;
+    const remaining = queue.length + (current && !current.counted ? 1 : 0);
+    if (data.done + remaining !== data.total) return false;
+
+    const answers = [];
+    for (const a of data.answers) {
+      if (!a || typeof a.c !== "string" || typeof a.pinyin !== "string") return false;
+      const entry = entries.get(`${a.c}|${a.pinyin}`);
+      if (!entry) return false;
+      answers.push({
+        c: entry.char,
+        pinyin: entry.pinyin,
+        words: entry.words,
+        note: entry.note || "",
+        ok: !!a.ok,
+      });
+    }
+    if (answers.length > data.done) return false;
+    const volumeChars = new Set(volume.entries.map((e) => e.char));
+    if (data.newLearned.some((c) => typeof c !== "string" || !volumeChars.has(c))) {
+      return false;
+    }
+
+    clearSessionTimers();
+    session.gen += 1;
+    Object.assign(session, {
+      queue: current && !current.counted ? [current, ...queue] : queue,
+      total: data.total,
+      done: data.done,
+      stars: data.stars,
+      streak: data.streak,
+      firstTryCorrect: data.firstTryCorrect,
+      newLearned: data.newLearned.slice(),
+      answers,
+      firstQuestion: false,
+      userId: user.id,
+      userName: user.name,
+      volumeId: String(volume.id),
+      volume: volume.title,
+      optionCount: data.optionCount,
+      current: null,
+    });
+    show("quiz");
+    refreshQuizTools();
+    // 恢复预览：先把题目安静地画出来，等孩子点「欢迎回来」后再加载语音
+    nextQuestion({ preview: !!(options && options.preview) });
+    applyGridLayout();
+    requestAnimationFrame(() => {
+      if (!views.quiz.classList.contains("hidden")) applyGridLayout();
+    });
+    return true;
+  }
+
+  // 恢复预览后点击「欢迎回来」：按进入小朋友的方式加载全局资源与本题语音，
+  // 加载完成再播放专属欢迎语，然后正常读题（已求助的题目只补欢迎语）
+  function activateRestoredQuiz(q) {
+    const gen = session.gen;
+    let loadingShown = false;
+    const showTimer = setTimeout(() => {
+      loadingShown = true;
+      showLoading("正在准备练习资源");
+    }, 150);
+    Speaker.preloadGlobal(session.userName, updateLoading, Speaker.entryUrls(q.target)).then(
+      () => {
+        clearTimeout(showTimer);
+        if (gen !== session.gen || session.current !== q) {
+          if (loadingShown) hideLoading();
+          return;
+        }
+        if (loadingShown) hideLoading();
+        if (q.helped) Speaker.playWelcomeBack(session.userName);
+        else Speaker.readQuestion(q.target, { welcomeBack: true, name: session.userName });
+        prefetchUpcoming();
+      }
+    );
+  }
+
+  // 结束页恢复：只重建界面，不写练习记录、不重播礼花和语音
+  function restoreResult(snapshot, user, options) {
+    const opts = options || {};
+    const data = snapshot.result;
+    if (!user || !data || typeof data !== "object") return false;
+    const volume = window.VOLUMES.find((v) => String(v.id) === String(data.volumeId));
+    if (!volume) return false;
+    const entries = new Map(volume.entries.map((e) => [Quiz.keyOf(e), e]));
+    const isCount = (n) => Number.isInteger(n) && n >= 0;
+    if (
+      !isCount(data.total) || data.total < 1 ||
+      !isCount(data.stars) || data.stars > data.total ||
+      !isCount(data.firstTryCorrect) || data.firstTryCorrect > data.stars ||
+      !Array.isArray(data.answers) || data.answers.length > data.total ||
+      !Array.isArray(data.newLearned) ||
+      !Array.isArray(data.giftPicked) || !Array.isArray(data.bag) ||
+      typeof data.bagOpen !== "boolean"
+    ) {
+      return false;
+    }
+
+    const answers = [];
+    for (const a of data.answers) {
+      if (!a || typeof a.c !== "string" || typeof a.pinyin !== "string") return false;
+      const entry = entries.get(`${a.c}|${a.pinyin}`);
+      if (!entry) return false;
+      answers.push({
+        c: entry.char,
+        pinyin: entry.pinyin,
+        words: entry.words,
+        note: entry.note || "",
+        ok: !!a.ok,
+      });
+    }
+    if (answers.filter((a) => a.ok).length !== data.firstTryCorrect) return false;
+    const volumeChars = new Set(volume.entries.map((e) => e.char));
+    if (data.newLearned.some((c) => typeof c !== "string" || !volumeChars.has(c))) {
+      return false;
+    }
+
+    const catalog = giftCatalog();
+    const isNameList = (list) =>
+      list.every((n) => typeof n === "string" && Object.prototype.hasOwnProperty.call(catalog, n)) &&
+      new Set(list).size === list.length;
+    if (!isNameList(data.giftPicked) || !isNameList(data.bag)) return false;
+    const quota = giftQuotaFor(data.stars);
+    // 已选必须来自当前这批礼物，且不超过本组可挑件数
+    if (data.giftPicked.length > quota) return false;
+    const bagSet = new Set(data.bag);
+    if (data.giftPicked.some((n) => !bagSet.has(n))) return false;
+    if (data.giftClaimed && data.giftPicked.length === 0) return false;
+    if (data.bagOpen && (quota <= 0 || data.giftClaimed || data.bag.length === 0)) return false;
+
+    cleanupResultFx();
+    clearSessionTimers();
+    session.gen += 1;
+    Object.assign(session, {
+      queue: [],
+      current: null,
+      done: data.total,
+      total: data.total,
+      stars: data.stars,
+      streak: 0,
+      firstTryCorrect: data.firstTryCorrect,
+      newLearned: data.newLearned.slice(),
+      answers,
+      firstQuestion: false,
+      userId: user.id,
+      userName: data.userName || user.name,
+      volumeId: String(volume.id),
+      volume: volume.title,
+    });
+    giftQuota = quota;
+    giftAllCorrect = data.total > 0 && data.stars >= data.total;
+    giftPicked = data.giftPicked.slice();
+    giftClaimed = !!data.giftClaimed;
+    giftBag = data.bag.slice();
+    giftBagRefreshed = !!data.bagRefreshed;
+
+    $("#gift-dialog").classList.add("hidden");
+    paintResult();
+    renderGiftReward();
+    // 礼物展柜恢复时只预绘制结束页，不切换显示
+    if (opts.showPage === false) return true;
+
+    // show() 会立即保存快照；恢复预览还没打开礼物袋，用临时标记保留真实状态
+    resultBagOpenForSave = !!data.bagOpen;
+    show("result");
+    resultBagOpenForSave = null;
+    if (opts.preview) {
+      resumeWelcomeTask = () => activateRestoredResult(data.bagOpen);
+      return true;
+    }
+    if (data.bagOpen) openRestoredGiftBag();
+    // show() 保存时弹窗尚未打开，这里补写一次真实状态
+    saveResume("result");
+    return true;
+  }
+
+  // 恢复结束页时按原样重新打开礼物袋（不播放挑选提示，避免打断欢迎语音）
+  function openRestoredGiftBag() {
+    renderGiftBag(giftBag, false);
+    prefetchGiftAudios(giftBag);
+    updateGiftPickState();
+    $("#btn-gift-refresh").classList.toggle("hidden", giftBagRefreshed);
+    $("#gift-dialog").classList.remove("hidden");
+    requestAnimationFrame(() => updateScrollFade($("#gift-grid")));
+  }
+
+  // 结束页恢复预览后点击「欢迎回来」：加载全局资源，恢复礼物袋，再播欢迎语
+  function activateRestoredResult(bagOpen) {
+    let loadingShown = false;
+    const showTimer = setTimeout(() => {
+      loadingShown = true;
+      showLoading("正在准备页面资源");
+    }, 150);
+    Speaker.preloadGlobal(session.userName, updateLoading).then(() => {
+      clearTimeout(showTimer);
+      if (views.result.classList.contains("hidden")) {
+        if (loadingShown) hideLoading();
+        return;
+      }
+      if (loadingShown) hideLoading();
+      if (bagOpen) openRestoredGiftBag();
+      saveResume("result");
+      Speaker.playWelcomeBack(session.userName);
+    });
+  }
+
+  // 写字页恢复预览后点击「欢迎回来」：加载全局资源并播欢迎语
+  function activateRestoredWriting(user) {
+    let loadingShown = false;
+    const showTimer = setTimeout(() => {
+      loadingShown = true;
+      showLoading("正在准备写字资源");
+    }, 150);
+    Speaker.preloadGlobal(user.name, updateLoading).then(() => {
+      clearTimeout(showTimer);
+      if (views.writing.classList.contains("hidden")) {
+        if (loadingShown) hideLoading();
+        return;
+      }
+      if (loadingShown) hideLoading();
+      Speaker.playWelcomeBack(user.name);
+    });
+  }
+
+  // 恢复进度页通用收尾：静默页面也补装楷体；进度页的欢迎弹窗留到启动遮罩收起后再显示
+  function resumeSucceeded(isProgress) {
+    // 静默恢复不经过 preloadGlobal，这里单独把字体装上，避免字形回退
+    if (window.Resource && Resource.loadKaitiFont) Resource.loadKaitiFont();
+    if (isProgress && resumeWelcomeTask) {
+      // 先记录待展示任务，由启动收尾统一弹出，保证孩子先看到恢复出来的页面
+      pendingResumeWelcome = resumeWelcomeTask;
+    }
+    resumeWelcomeTask = null;
+    return true;
+  }
+
+  // 快照已确定无法恢复：清除，避免每次启动都重试同一份无效快照
+  function failResume() {
+    Storage.clearResume();
+    return false;
+  }
+
+  function tryResume() {
+    const snapshot = Storage.resume();
+    if (!snapshot) return false;
+    // 超过有效期不再恢复：优先用心跳时间，缺失时退回快照时间
+    const aliveAt = Storage.resumeAliveAt() || Number(snapshot.at) || 0;
+    if (!aliveAt || Date.now() - aliveAt > RESUME_TTL_MS) return failResume();
+    if (snapshot.v !== RESUME_SCHEMA || snapshot.app !== String(window.APP_VERSION || "")) {
+      return failResume();
+    }
+    resumeWelcomeTask = null;
+    try {
+      const user = snapshot.userId
+        ? Storage.users().find((u) => u.id === snapshot.userId)
+        : null;
+      if (snapshot.userId && !user) return failResume();
+      if (user) Storage.setCurrent(user.id);
+      const volume = snapshot.volumeId
+        ? window.VOLUMES.find((v) => String(v.id) === String(snapshot.volumeId))
+        : null;
+
+      switch (snapshot.view) {
+        case "home":
+          renderHome();
+          return true;
+        case "admin":
+          renderAdmin();
+          return true;
+        case "volumes":
+          if (!user) return failResume();
+          renderVolumes(user);
+          return resumeSucceeded();
+        case "quiz":
+          if (!restoreQuiz(snapshot, user, { preview: true })) return failResume();
+          return resumeSucceeded(true);
+        case "writing": {
+          if (!user || !volume) return failResume();
+          resetWritingMark();
+          // 随快照恢复已点亮笔画，正常从册页进入仍从零开始
+          const markLit = snapshot.writing && snapshot.writing.markLit;
+          writingMarkLit = Number.isInteger(markLit) && markLit > 0 ? Math.min(markLit, 5) : 0;
+          paintWritingMark();
+          renderWriting(volume);
+          if (writingMarkLit > 0) {
+            // 写过一部分才算进度页：点「欢迎回来」后加载资源并播欢迎语
+            resumeWelcomeTask = () => activateRestoredWriting(user);
+          }
+          return resumeSucceeded(writingMarkLit > 0);
+        }
+        case "volumeWords":
+          if (!user || !volume) return failResume();
+          renderVolumeWords(volume);
+          return resumeSucceeded();
+        case "history":
+          if (!user) return failResume();
+          historyMode = snapshot.history && snapshot.history.mode === "write" ? "write" : "read";
+          historyTab = snapshot.history && snapshot.history.tab === "stats" ? "stats" : "record";
+          renderHistory();
+          return resumeSucceeded();
+        case "settings":
+          if (!user) return failResume();
+          renderSettings();
+          return resumeSucceeded();
+        case "result":
+          if (!restoreResult(snapshot, user, { preview: true })) return failResume();
+          // 还有可挑选的礼物没领，才算需要继续的进度页
+          return resumeSucceeded(
+            giftQuotaFor(snapshot.result.stars) > 0 && !snapshot.result.giftClaimed
+          );
+        case "gifts": {
+          const saved = snapshot.gifts;
+          if (!user || !saved || typeof saved !== "object") return failResume();
+          // 从结束页进的展柜可原样返回；练习页/写字页的展柜在恢复后回到选册页
+          let returnView = "volumes";
+          if (
+            saved.returnView === "result" &&
+            restoreResult(snapshot, user, { showPage: false })
+          ) {
+            returnView = "result";
+          }
+          giftsReturnView = returnView;
+          giftShelfMode = ["shelf", "box", "list"].includes(saved.mode) ? saved.mode : "shelf";
+          renderGiftShelf(true);
+          return resumeSucceeded();
+        }
+        case "card":
+          // 单字详情是临时弹层，回到该小朋友的小书桌
+          backToVolumes();
+          return resumeSucceeded();
+        default:
+          return failResume();
+      }
+    } catch (e) {
+      Storage.clearResume();
+      return false;
+    }
+  }
 
   /* ---------- 通用九宫格迷你礼物橱窗 ---------- */
   // 神秘礼物：名称为「神秘礼物」，被打开后随机变成清单中其他非神秘礼物
@@ -146,6 +677,8 @@
     if (name === "quiz" || name === "writing" || name === "volumes" || name === "result") renderGiftMiniShelves();
     // 回到首页时，「关于我」入口上的小气泡重新冒一次
     if (name === "home") replaySiteHint();
+    resumeView = name;
+    saveResume(name);
   }
 
   /* ---------- 屏幕常亮：练习时避免手机自动息屏 ---------- */
@@ -729,6 +1262,10 @@
     $("#writing-mark").classList.remove("light-pop");
     document.querySelectorAll(".writing-mark-stroke-ghost").forEach((ghost) => ghost.remove());
     paintWritingMark();
+    // 全亮礼物动画结束后会复位；若仍停留在写字页，同步更新快照
+    if (resumeView === "writing" && !views.writing.classList.contains("hidden")) {
+      saveResume("writing");
+    }
   }
 
   // 点亮特效：复制刚点亮的一笔作为金色分身，从笔画旁放大出现，再收拢贴合原笔画
@@ -750,6 +1287,7 @@
     if (writingMarkLit >= total) return; // 五笔全亮后，后续星星仍飞但不再重复播放点亮反馈
     writingMarkLit += 1;
     paintWritingMark();
+    saveResume("writing"); // 逐笔记录，意外退出后恢复已点亮进度
     spawnWritingMarkGhost(writingMarkLit - 1);
     const mark = $("#writing-mark");
     mark.classList.remove("light-pop");
@@ -2003,7 +2541,7 @@
     if (next) Speaker.preload(Speaker.entryUrls(next.target));
   }
 
-  function nextQuestion() {
+  function nextQuestion(options) {
     if (session.queue.length === 0) {
       // 本组结束：清空当前题，避免已结算的旧题继续被延时回调当作“仍在作答”
       session.current = null;
@@ -2011,6 +2549,15 @@
       return;
     }
     const q = session.queue.shift();
+    // 先记下待出的题，加载语音期间关闭页面也能从这一题继续
+    session.current = q;
+    saveResume("quiz", { current: q, queue: session.queue });
+    if (options && options.preview) {
+      // 恢复预览：先安静地画出题目，等孩子点「欢迎回来」后再加载语音
+      beginQuestion(q, { silent: true });
+      resumeWelcomeTask = () => activateRestoredQuiz(q);
+      return;
+    }
     const gen = session.gen; // 加载期间若退出/换组，作废旧回调
     // 本题资源未就绪时显示遮罩，加载完才出题；出题后已预取下一题，绝大多数情况瞬间完成、遮罩根本不出现
     let loadingShown = false;
@@ -2030,9 +2577,11 @@
   // 换题时田字格退场动画时长（与 CSS 的 card-out 保持一致）
   const CARD_OUT_MS = 260;
 
-  function beginQuestion(q) {
+  function beginQuestion(q, options) {
+    const silent = !!(options && options.silent);
     q.locked = false;
     session.current = q;
+    saveResume("quiz");
     const gen = session.gen;
     const isFirst = session.firstQuestion;
     session.firstQuestion = false;
@@ -2058,7 +2607,11 @@
       q.options.forEach((opt, i) => {
         const card = document.createElement("div");
         // card-in：由小变大、由透明到清晰，按序号依次浮现
-        card.className = "card card-in";
+        const wasWrong = q.wrongOptions && q.wrongOptions.includes(Quiz.keyOf(opt));
+        // 恢复选错卡片时保留淡红与禁点状态，wrong-restored 用于避免重播抖动
+        card.className = wasWrong
+          ? "card card-in wrong dimmed wrong-restored"
+          : "card card-in";
         card.style.setProperty("--card-in-delay", `${i * 35}ms`);
         card.dataset.key = Quiz.keyOf(opt); // 多音字：字同音不同是不同卡片
         card.dataset.char = opt.char;
@@ -2073,7 +2626,20 @@
 
       fitGridToHint(); // 组词/注解文字换行导致提示条变高时，立即缩小田字格
 
-      Speaker.readQuestion(q.target, { welcome: isFirst, name: session.userName });
+      // 恢复已求助的题目时，重新展示正确答案与引导，但不重新计分
+      if (q.helped) {
+        q.helped = false;
+        if (silent) {
+          // 预览阶段安静地亮出答案，等孩子点「欢迎回来」后再补欢迎语
+          requestAnimationFrame(() => {
+            if (gen === session.gen && session.current === q) useHelp({ silent: true });
+          });
+        } else {
+          useHelp();
+        }
+      } else if (!silent) {
+        Speaker.readQuestion(q.target, { welcome: isFirst, name: session.userName });
+      }
     };
 
     // 上一题的田字格先由大到小、逐渐淡化退场，播完再换上新题；
@@ -2165,15 +2731,18 @@
 
   // 「帮帮我」：正确答案移到屏幕中央并放大，其余卡片淡出，同时播放提示语
   // 揭示后必须由孩子自己点中正确卡片才进入下一题（本题不计分）
-  function useHelp() {
+  function useHelp(options) {
     const q = session.current;
     if (!q || q.locked || q.helped) return; // 已作答或已求助过，忽略
     q.helped = true;
     session.streak = 0; // 求助后本题不算首次答对，连续链中断
+    saveResume("quiz");
     clearSessionTimers();
     $("#btn-help").classList.add("used");
-    Sound.play("help");
-    Speaker.help();
+    if (!(options && options.silent)) {
+      Sound.play("help");
+      Speaker.help();
+    }
 
     const targetKey = Quiz.keyOf(q.target);
     const grid = $("#grid");
@@ -2230,8 +2799,12 @@
     // 选错：这张卡片晃动几下后变淡并禁用，本题继续；每次选错都计入复习权重
     if (!isCorrect) {
       q.wrongPicks = (q.wrongPicks || 0) + 1;
+      const optionKey = Quiz.keyOf(opt);
+      q.wrongOptions = q.wrongOptions || [];
+      if (!q.wrongOptions.includes(optionKey)) q.wrongOptions.push(optionKey);
       session.streak = 0; // 选错即中断「连续首次答对」
       Storage.recordAnswer(targetKey, false);
+      saveResume("quiz");
       Sound.play("wrong");
       card.classList.add("wrong");
       setTimeout(() => card.classList.add("dimmed"), 450); // 抖动结束再变淡
@@ -2279,6 +2852,7 @@
       });
       markDone(q);
     }
+    saveResume("quiz");
 
     // 非首次答对（先选错过）：仍在卡片位置弹一下星星，但不计入左上角
     if (!firstTry) popStar(card);
@@ -2552,15 +3126,8 @@
     if (resultResizeFn) { window.removeEventListener("resize", resultResizeFn); resultResizeFn = null; }
   }
 
-  function renderResult() {
-    cleanupResultFx();
-    Storage.addHistory({
-      stars: session.stars,
-      total: session.total,
-      correct: session.firstTryCorrect,
-      chars: session.answers,
-      volume: session.volume,
-    });
+  // 只画结束页的静态内容；恢复时复用，避免重复写记录和重播动画
+  function paintResult() {
     $("#result-user").textContent = session.userName ? `${session.userName}，你真棒！` : "";
     // 星星逐个画出来，不用数字
     if (session.stars > 0) {
@@ -2586,12 +3153,27 @@
     // 底部：用户名 · 册名（参考练习页底部信息行）
     $("#result-footer").textContent =
       session.userName && session.volume ? `${session.userName} · ${session.volume}` : "";
+  }
+
+  function renderResult() {
+    cleanupResultFx();
+    Storage.addHistory({
+      stars: session.stars,
+      total: session.total,
+      correct: session.firstTryCorrect,
+      chars: session.answers,
+      volume: session.volume,
+    });
+    paintResult();
     // 本组星星数决定礼物挑选次数：5 颗 1 件，6~9 颗 2 件，10 颗及以上 3 件
     giftQuota = giftQuotaFor(session.stars);
     // 本组全对（拿满星星）时才让 GIFTS_FIXED 中的礼物进入礼物袋
     giftAllCorrect = session.total > 0 && session.stars >= session.total;
     giftPicked = [];
     giftClaimed = false;
+    giftBag = [];
+    giftBagRefreshed = false;
+    $("#gift-dialog").classList.add("hidden");
     renderGiftReward();
     show("result");
     // 星星渲染完成后再取位置放礼花，避免量到 0 尺寸
@@ -3578,6 +4160,7 @@
 
   // 把一批礼物渲染到弹窗网格；animate=true 时卡片逐个弹入（换一批使用）
   function renderGiftBag(bag, animate) {
+    giftBag = bag.slice(); // 记录当前批次，意外退出后按同一批恢复
     // 统计各礼物已有数量（实例数组按名字聚合计数）
     const owned = {};
     Storage.gifts(session.userId).forEach((g) => {
@@ -3611,6 +4194,7 @@
     // 弹窗显示后再计算礼物网格的上下渐隐（未滚动时只显示底部淡出）
     requestAnimationFrame(() => updateScrollFade($("#gift-grid")));
     Speaker.playGiftBagOpen(giftQuota); // 打开礼物袋时播报可挑件数
+    saveResume("result"); // 弹窗已打开，记录 bagOpen 与当前这批礼物
   }
 
   /* ---------- 事件绑定 ---------- */
@@ -4846,6 +5430,7 @@
       return;
     }
     updateGiftPickState();
+    saveResume("result");
   });
   // 换一批（每个礼物袋仅一次）：旧礼物逐张缩小消失，再从非固定礼物中换一批弹入
   $("#btn-gift-refresh").addEventListener("click", () => {
@@ -4856,6 +5441,7 @@
     // 旧批次的已选项立即作废（否则动画期间还能点「收下礼物」领走旧礼物）
     giftPicked = [];
     updateGiftPickState();
+    saveResume("result"); // 先记下「已换过」，避免动画期间退出后还能再换
     const grid = $("#gift-grid");
     grid.querySelectorAll(".gift-item").forEach((el) => el.classList.add("bag-out"));
     // 等旧卡片全部消失（0.2s 动画 + 逐张延迟）后再替换内容
@@ -4866,6 +5452,7 @@
       grid.scrollTop = 0;
       grid.classList.remove("fade-top", "fade-bottom");
       requestAnimationFrame(() => updateScrollFade(grid));
+      saveResume("result"); // 新一批礼物已替换完成
     }, 400);
   });
   // 收下礼物：写入计数 + 领取日志；每组只有一次挑选机会，
@@ -4886,6 +5473,7 @@
     renderGiftReward();
     // 礼物袋关闭后重新出现小手，指向「查看我的礼物」
     showGiftHand();
+    saveResume("result"); // 已领取状态必须保存，避免刷新后重复领取
   });
   // 应用设置入口（首页左下角小齿轮）
   $("#btn-admin").addEventListener("click", renderAdmin);
@@ -5088,9 +5676,16 @@
     siteHintEl.classList.add("site-hint-on");
   }
 
-  // 先按设置与系统字体放大倍数确定界面字号，再渲染首页，避免首屏字号跳变
+  // 先按设置与系统字体放大倍数确定界面字号，再恢复页面，避免首屏字号跳变
   applyUiFont();
-  renderHome();
+  startResumeHeartbeat();
+  if (!tryResume()) renderHome();
   // 首屏就绪：收起加载遮罩
   if (window.__boot) window.__boot.finish();
+  // 启动遮罩淡出后再弹「欢迎回来」，让孩子先看到恢复出来的页面
+  if (pendingResumeWelcome) {
+    const task = pendingResumeWelcome;
+    pendingResumeWelcome = null;
+    setTimeout(() => showResumeWelcome(task), 300);
+  }
 })();

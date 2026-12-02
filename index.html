@@ -7,7 +7,7 @@
   <script>
     // 全局唯一版本号（同时用于缓存失效）：改动任何 css/js/音频后递增版本号，
     // 如 1.0.0 → 1.0.1，即可让全部缓存失效；首页右下角显示的也是这个版本
-    var CACHE_VERSION = "1.2.7";
+    var CACHE_VERSION = "1.2.16";
     window.APP_VERSION = CACHE_VERSION;
     // 资源缓存标记：应用设置里「清理资源缓存」后更换。音频、字体、笔顺、图片等
     // 下载型资源的 URL 都会带上它，点一次清理即可绕过浏览器里的旧副本。
@@ -615,6 +615,21 @@
         <span class="loading-icon" id="loading-icon"></span>
       </div>
       <p class="loading-count" id="loading-count">0 / 0</p>
+    </div>
+  </div>
+
+  <!-- 意外退出后恢复到进度页：先展示恢复的页面，点任意位置再继续加载并播放欢迎语 -->
+  <div
+    class="resume-welcome hidden"
+    id="resume-welcome"
+    role="dialog"
+    aria-modal="true"
+    aria-label="欢迎回来"
+  >
+    <div class="resume-welcome-card">
+      <div class="resume-welcome-emoji" aria-hidden="true">👋</div>
+      <p class="resume-welcome-title">欢迎回来</p>
+      <p class="resume-welcome-hint">点一下，继续</p>
     </div>
   </div>
 

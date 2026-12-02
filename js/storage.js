@@ -8,6 +8,8 @@ const Storage = {
   // ---------- localStorage 键 ----------
   USERS_KEY: "early-literacy-users", // [{ id, name }]
   CURRENT_KEY: "early-literacy-current", // 当前用户 id
+  RESUME_KEY: "early-literacy-resume", // 意外退出前的页面与练习快照
+  RESUME_ALIVE_KEY: "early-literacy-resume-alive", // 恢复有效期心跳（只存最近活跃时间戳）
   HISTORY_MAX: 50, // 每个用户只保留最近 50 组认字记录
   TRACE_HISTORY_MAX: 200, // 写字逐字记录较多，每个用户保留最近 200 条
 
@@ -102,6 +104,53 @@ const Storage = {
     // 拼音、注解开关也按小朋友保存，删除时一并清理
     this.USER_PREF_KEYS.forEach((k) => localStorage.removeItem(this.prefKey(k, id)));
     if (this.currentId() === id) localStorage.removeItem(this.CURRENT_KEY);
+    const resume = this.resume();
+    if (resume && resume.userId === id) this.clearResume();
+  },
+
+  // ---------- 页面与练习恢复 ----------
+  // 只保存纯数据；读取失败或内容不是对象时按没有快照处理
+  resume() {
+    const data = this.readJSON(this.RESUME_KEY, null);
+    return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+  },
+
+  // 保存快照并刷新恢复有效期心跳；隐私模式或存储空间不足时不能影响正常使用，静默放弃
+  saveResume(data) {
+    try {
+      this.writeJSON(this.RESUME_KEY, data);
+      this.touchResume();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  // 恢复有效期心跳：只更新时间戳，不重写整个快照
+  // 空闲时每 30 秒调用一次，避免孩子长时间停留在一道题上导致恢复过期
+  touchResume() {
+    try {
+      if (!localStorage.getItem(this.RESUME_KEY)) return false;
+      this.writeJSON(this.RESUME_ALIVE_KEY, { at: Date.now() });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  // 最近一次活跃时间；心跳缺失时返回 0，由调用方回退到快照时间
+  resumeAliveAt() {
+    const data = this.readJSON(this.RESUME_ALIVE_KEY, null);
+    if (!data || typeof data !== "object") return 0;
+    const at = Number(data.at);
+    return Number.isFinite(at) && at > 0 ? at : 0;
+  },
+
+  clearResume() {
+    try {
+      localStorage.removeItem(this.RESUME_KEY);
+      localStorage.removeItem(this.RESUME_ALIVE_KEY);
+    } catch (e) {}
   },
 
   // ---------- 当前用户的存储键 ----------

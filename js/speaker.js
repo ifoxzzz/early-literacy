@@ -248,13 +248,16 @@ const Speaker = {
 
   // 进入选册页前的全局预热：提示语、名字语音、30 条夸奖语、星星播报、礼物提示，
   // 以及内置楷体字体文件。所有资源一起交给 Resource 预载，进度条统一统计。
-  // 题目相关的单字/组词/注解语音不在这里加载（由 app.js 按首题阻塞 + 后台滑窗预取）
-  preloadGlobal(name, onProgress) {
-    const phrases = ["welcome", "writeWelcome", "writePraise", "done", "cheer"];
+  // 题目相关的单字/组词/注解语音不在这里加载（由 app.js 按首题阻塞 + 后台滑窗预取）；
+  // 恢复练习时可通过 extraUrls 把当前题的语音并入同一进度条。
+  preloadGlobal(name, onProgress, extraUrls) {
+    const phrases = ["welcome", "welcomeBack", "writeWelcome", "writePraise", "done", "cheer"];
     for (let level = 1; level <= 5; level++) {
       for (let n = 1; n <= 6; n++) phrases.push(`praise${level}_${n}`);
     }
-    const urls = phrases.map((k) => this.phraseFile(k, name));
+    const urls = phrases.map((k) =>
+      k === "welcomeBack" ? this.welcomeBackFile(name) : this.phraseFile(k, name)
+    );
     urls.push(this.audioUrl("phrases/find.mp3"));
     urls.push(this.audioUrl("phrases/help.mp3"));
     // 礼物相关短语：勾选前缀、礼物袋打开提示（1/2/3 件）、收下礼物提示、新礼物提示、收纳盒溢出提示
@@ -266,6 +269,7 @@ const Speaker = {
     urls.push(this.audioUrl("phrases/giftBoxOverflow.mp3"));
     urls.push(this.audioUrl("phrases/mysteryGiftFly.mp3"));
     for (let i = 0; i <= 20; i++) urls.push(this.audioUrl(`phrases/stars${i}.mp3`));
+    (extraUrls || []).forEach((url) => urls.push(url));
     // 楷体字体也加入同一批预载，进度条自动把它算进去；下载完成后再安装字体
     const fontUrl = Resource.fontUrl();
     return Resource.preload([...urls, fontUrl], onProgress).then(() =>
@@ -352,6 +356,21 @@ const Speaker = {
       : this.audioUrl(`phrases/${key}.mp3`);
   },
 
+  // 恢复进度页的欢迎语：优先名字专属，未生成时回退通用提示语。
+  // 名字专属目录已存在不代表新短语也生成了，按资源清单判断可避免 404 后静音
+  welcomeBackFile(name) {
+    if (this.hasUserAudio(name)) {
+      const rel = `${this.userDir(name)}welcomeBack.mp3`;
+      if (window.ASSET_HASH && window.ASSET_HASH[rel]) return this.audioUrl(rel);
+    }
+    return this.audioUrl("phrases/welcomeBack.mp3");
+  },
+
+  // 恢复进度页：播放「XXX小朋友，欢迎回来！」
+  playWelcomeBack(name) {
+    this.play([this.welcomeBackFile(name)]);
+  },
+
   // 一个字的全部真人语音：单字、组词、注解（没有预生成文件的项目直接忽略）
   entryUrls(entry) {
     return [
@@ -382,24 +401,30 @@ const Speaker = {
   },
 
   // ---------- 各场景播报 ----------
-  // 出题：问候（仅本组第一题）+ "请找出：" + 目标字发音 + 组词讲解 + 注解
+  // 出题：问候（仅本组第一题）/ 恢复欢迎语 + "请找出：" + 目标字发音 + 组词讲解 + 注解
   readQuestion(target, opts) {
     const charSrc = this.syllableAudio(target.pinyin);
     const wordSrc = this.wordAudio(target);
     const noteSrc = this.noteAudio(target);
     const note = this.stripAnnotation(target.note);
+    const name = (opts && opts.name) || "";
+    const welcomeBack = !!(opts && opts.welcomeBack);
     // 连单字发音都没有时，整句交给系统语音，避免只响一声提示音
     if (!charSrc) {
       const explain = this.explainText(target);
-      this.speak(
-        `请找出：${target.char}${explain ? "，" + explain : ""}${note ? "。" + note : ""}`
-      );
+      const say = () =>
+        this.speak(
+          `请找出：${target.char}${explain ? "，" + explain : ""}${note ? "。" + note : ""}`
+        );
+      // 恢复后先播欢迎语，再接着用系统语音读题
+      if (welcomeBack) this.play([this.welcomeBackFile(name)], say);
+      else say();
       return;
     }
     const first = opts && opts.welcome;
-    const name = (opts && opts.name) || "";
     const list = [];
-    if (first) list.push(this.phraseFile("welcome", name));
+    if (welcomeBack) list.push(this.welcomeBackFile(name));
+    else if (first) list.push(this.phraseFile("welcome", name));
     list.push(this.audioUrl("phrases/find.mp3"), charSrc);
     if (wordSrc) list.push(wordSrc);
     if (noteSrc) list.push(noteSrc);

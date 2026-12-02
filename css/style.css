@@ -3340,6 +3340,12 @@ body.hide-pinyin .card .pinyin {
   animation: shake 0.4s;
 }
 
+/* 恢复练习时，已选错卡片仍依次入场，但不重播答错抖动 */
+.card.card-in.wrong.wrong-restored {
+  animation: card-in 0.34s cubic-bezier(0.22, 0.68, 0.4, 1.06) backwards;
+  animation-delay: var(--card-in-delay, 0ms);
+}
+
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-10px); }
@@ -5921,4 +5927,84 @@ body.hide-note .hint-bar {
 
 .cloud-download-status.success {
   color: #27ae60;
+}
+
+/* ---------- 意外退出恢复：进度页的「欢迎回来」 ---------- */
+.resume-welcome {
+  position: fixed;
+  inset: 0;
+  z-index: 150; /* 盖在启动遮罩与普通弹窗之上，确保恢复后第一眼就能看到 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(74, 59, 42, 0.28);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  cursor: pointer;
+  animation: resume-welcome-fade 0.22s ease-out both;
+}
+
+.resume-welcome-card {
+  width: min(78vw, 320px);
+  padding: 26px 22px 22px;
+  text-align: center;
+  background: linear-gradient(180deg, #fffdf5 0%, #fff3d9 100%);
+  border: 3px solid #ffd98a;
+  border-radius: 26px;
+  box-shadow: 0 18px 46px rgba(209, 96, 61, 0.22),
+    inset 0 -4px 0 rgba(255, 214, 138, 0.55);
+  animation: resume-welcome-pop 0.34s cubic-bezier(0.2, 1.35, 0.5, 1) both;
+}
+
+.resume-welcome-emoji {
+  font-size: 54px;
+  line-height: 1;
+  transform-origin: 70% 80%;
+  animation: resume-welcome-wave 1.4s ease-in-out infinite;
+}
+
+.resume-welcome-title {
+  margin-top: 10px;
+  font-size: calc(clamp(26px, 6vmin, 34px) * var(--fs));
+  font-weight: 700;
+  color: #d1603d;
+  letter-spacing: 0.08em;
+}
+
+.resume-welcome-hint {
+  margin-top: 10px;
+  font-size: calc(clamp(14px, 3.2vmin, 17px) * var(--fs));
+  color: #b09a7d;
+  animation: resume-welcome-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes resume-welcome-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes resume-welcome-pop {
+  from { opacity: 0; transform: scale(0.84) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes resume-welcome-wave {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  10%, 30%, 50% { transform: rotate(14deg); }
+  20%, 40% { transform: rotate(-8deg); }
+}
+
+@keyframes resume-welcome-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resume-welcome,
+  .resume-welcome-card,
+  .resume-welcome-emoji,
+  .resume-welcome-hint {
+    animation: none;
+  }
 }

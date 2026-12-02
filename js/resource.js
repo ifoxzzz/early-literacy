@@ -165,7 +165,9 @@ const Resource = {
             const face = new FontFace("Kaiti Web", `url("${blobUrl}") format("woff2")`);
             face.display = "swap";
             return Promise.race([
-              face.load().then((f) => document.fonts.add(f)),
+              face.load()
+                .then((f) => document.fonts.add(f))
+                .catch(() => {}), // 字体解析/加载失败只回退系统楷体，不让调用方卡在加载态
               new Promise((resolve) => setTimeout(resolve, 8000)),
             ]);
           })

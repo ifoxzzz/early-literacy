@@ -44,7 +44,7 @@
   animation: clock-twinkle 2.6s ease-in-out infinite;
 }
 
-/* 太阳/月亮单独一层：压在表盘之上、顶栏之下，进入表盘时降到 50% 透明度 */
+/* 太阳/月亮单独一层：压在表盘之上、远景楼宇之下，进入表盘时降到 75% 透明度 */
 .clock-orbs {
   position: absolute;
   inset: 0;
@@ -202,21 +202,27 @@
   height: 30%;
   display: block;
   pointer-events: none;
+  /* 楼宇、草地压在太阳/月亮之上，日出日落时会被地平线遮挡 */
+  z-index: 12;
 }
 
 .scene-base {
   filter: brightness(calc(1 - var(--night) * 0.38));
 }
 
-.scene-lights {
-  opacity: var(--night);
-  transition: opacity 0.4s linear;
+.scene-lit {
+  opacity: 0;
+  transition: opacity 0.3s linear;
+}
+
+.scene-lit.on {
+  opacity: 1;
 }
 
 /* ---------- 顶部按钮 ---------- */
 .clock-topbar {
   position: relative;
-  z-index: 12;
+  z-index: 13;
   flex: none;
   width: 100%;
   display: flex;
@@ -253,19 +259,6 @@
 .clock-back:active {
   transform: translateY(2px);
   box-shadow: none;
-}
-
-/* 标题放在返回按钮旁边，给正午的太阳让出顶部中间的位置 */
-.clock-title {
-  padding: 4px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.62);
-  color: #7a5a2e;
-  font-size: calc(clamp(16px, 3.2vmin, 21px) * var(--fs));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  pointer-events: none;
-  white-space: nowrap;
 }
 
 .clock-mode {
@@ -460,7 +453,7 @@
 
 .clock-tip {
   position: relative;
-  z-index: 12;
+  z-index: 14;
   flex: none;
   margin: 0 auto calc(12px + env(safe-area-inset-bottom));
   padding: 6px 16px;
@@ -468,12 +461,6 @@
   background: rgba(255, 255, 255, 0.72);
   color: #7f7358;
   font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
-}
-
-@media (max-width: 520px) {
-  .clock-title {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

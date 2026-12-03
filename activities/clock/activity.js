@@ -9,15 +9,6 @@
 (function () {
   "use strict";
 
-  const CN_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
-
-  // 0~59 的中文读法：十二、二十、二十一、五十九……
-  function cnNumber(n) {
-    if (n < 10) return CN_DIGITS[n];
-    if (n < 20) return "十" + (n % 10 ? CN_DIGITS[n % 10] : "");
-    return CN_DIGITS[Math.floor(n / 10)] + "十" + (n % 10 ? CN_DIGITS[n % 10] : "");
-  }
-
   // 时段：凌晨 / 上午 / 中午 / 下午 / 晚上（12 点单独说“中午十二点”）
   function periodOf(hour) {
     if (hour === 12) return "中午";
@@ -27,31 +18,22 @@
     return "凌晨";
   }
 
-  // 表盘小时读法：2 点说“两点”，12 点说“十二点”
-  function hourLabel(hour) {
-    const h = hour % 12 || 12;
-    return h === 2 ? "两" : cnNumber(h);
-  }
-
-  function minuteLabel(minute) {
-    if (minute === 0) return "整";
-    if (minute === 30) return "半";
-    if (minute < 10) return "零" + cnNumber(minute) + "分";
-    return cnNumber(minute) + "分";
-  }
-
   function readoutText(p) {
     const withSeconds = state.mode === "expert" && p.second > 0;
     let minuteText;
     if (withSeconds) {
-      // 带秒播报时，“整/半”要换成完整读法：零分、三十分
-      minuteText = p.minute === 0 ? "零分" : cnNumber(p.minute) + "分";
+      minuteText = pad2(p.minute) + "分";
+    } else if (p.minute === 0) {
+      minuteText = "整";
+    } else if (p.minute === 30) {
+      minuteText = "半";
     } else {
-      minuteText = minuteLabel(p.minute);
+      minuteText = pad2(p.minute) + "分";
     }
-    let text = `${periodOf(p.hour)}${hourLabel(p.hour)}点${minuteText}`;
+    const hour = p.hour % 12 || 12;
+    let text = `${periodOf(p.hour)}${hour}点${minuteText}`;
     if (withSeconds) {
-      text += (p.second < 10 ? "零" : "") + cnNumber(p.second) + "秒";
+      text += pad2(p.second) + "秒";
     }
     return text;
   }
@@ -105,6 +87,20 @@
     return 0;
   }
 
+  // 楼宇窗户灯光：19:00 起陆续亮起，23:00 前后接近全亮，
+  // 之后到 02:00 逐渐熄灭，02:00–06:00 只留极少数通宵灯，白天全灭
+  function updateCityLights(t) {
+    if (!sceneWindows.length) return;
+    const nt = t < 6 ? t + 24 : t;
+    for (const w of sceneWindows) {
+      const lit = nt >= w.on && nt < w.off;
+      if (lit !== w.lit) {
+        w.lit = lit;
+        w.el.classList.toggle("on", lit);
+      }
+    }
+  }
+
   // 把 0~1 的弧线进度映射到舞台坐标；太阳、月亮共用同一条抛物线
   function applyOrb(el, p) {
     const k = Math.min(1, Math.max(0, p));
@@ -112,7 +108,7 @@
     el.style.bottom = 8 + (skyGeom.peak - 8) * 4 * k * (1 - k) + "%";
   }
 
-  // 0（完全在表盘外）~ 1（完全进入表盘），用于把透明度平滑压到 50%
+  // 0（完全在表盘外）~ 1（完全进入表盘），用于把透明度平滑压到 75%
   function dialOverlap(el) {
     if (!dial) return 0;
     const d = dial.getBoundingClientRect();
@@ -137,8 +133,8 @@
         ? Math.max(0, Math.min(1, (nt - 18) / 0.6, (30 - nt) / 0.6))
         : 0;
     return {
-      sun: sunBase * (1 - 0.5 * dialOverlap(skyRefs.sun)),
-      moon: moonBase * (1 - 0.5 * dialOverlap(skyRefs.moon)),
+      sun: sunBase * (1 - 0.25 * dialOverlap(skyRefs.sun)),
+      moon: moonBase * (1 - 0.25 * dialOverlap(skyRefs.moon)),
     };
   }
 
@@ -302,39 +298,54 @@
   ];
 
   const SCENE_SVG = (() => {
-    // 每栋楼都排一整格整齐的小窗；远景两层楼叠在一起形成层次
-    const build = (list, color, winColor) => {
+    // 每栋楼都排一整格整齐的小窗；白天是暗色窗，夜里同位置覆盖暖色灯光
+    const build = (list, color, darkColor, winColor) => {
       const base = list
         .map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${color}"></rect>`)
         .join("");
-      const lights = list
-        .map(([x, y, w, h]) => {
-          const ww = 3;
-          const wh = 4.5;
-          const gapX = 9;
-          const gapY = 10;
-          const cols = Math.max(1, Math.floor((w - 8) / gapX));
-          const rows = Math.max(1, Math.floor((h - 8) / gapY));
-          const startX = x + (w - ((cols - 1) * gapX + ww)) / 2;
-          const startY = y + (h - ((rows - 1) * gapY + wh)) / 2;
-          let out = "";
-          for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-              out += `<rect x="${startX + c * gapX}" y="${startY + r * gapY}" width="${ww}" height="${wh}" fill="${winColor}"></rect>`;
+      let dark = "";
+      let lights = "";
+      list.forEach(([x, y, w, h]) => {
+        const ww = 3;
+        const wh = 4.5;
+        const gapX = 9;
+        const gapY = 10;
+        const cols = Math.max(1, Math.floor((w - 8) / gapX));
+        const rows = Math.max(1, Math.floor((h - 8) / gapY));
+        const startX = x + (w - ((cols - 1) * gapX + ww)) / 2;
+        const startY = y + (h - ((rows - 1) * gapY + wh)) / 2;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const rx = startX + c * gapX;
+            const ry = startY + r * gapY;
+            dark += `<rect x="${rx}" y="${ry}" width="${ww}" height="${wh}" fill="${darkColor}"></rect>`;
+            // 每扇窗独立随机开关灯时间：少数通宵，其余 19:00–23:00 间陆续亮，
+            // 22:30–02:00 间陆续灭，模拟人们各自的作息
+            let on;
+            let off;
+            if (Math.random() < 0.04) {
+              on = 19;
+              off = 30;
+            } else {
+              on = Math.random() < 0.08 ? 19 : 19 + Math.random() * 4;
+              off = 22.5 + Math.random() * 3.5;
+              if (off <= on) off = on + 0.15;
             }
+            lights += `<rect class="scene-lit" data-on="${on.toFixed(2)}" data-off="${off.toFixed(
+              2
+            )}" x="${rx}" y="${ry}" width="${ww}" height="${wh}" fill="${winColor}"></rect>`;
           }
-          return out;
-        })
-        .join("");
-      return { base, lights };
+        }
+      });
+      return { base, dark, lights };
     };
-    const back = build(SCENE_BACK, "#b6ccda", "#ffe9a8");
-    const near = build(SCENE_NEAR, "#9ab6c9", "#ffe28a");
+    const back = build(SCENE_BACK, "#b6ccda", "#8fa9bd", "#ffe9a8");
+    const near = build(SCENE_NEAR, "#9ab6c9", "#728da2", "#ffe28a");
     return `
     <svg class="clock-scene" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-      <g class="scene-base">${back.base}</g>
+      <g class="scene-base">${back.base}${back.dark}</g>
       <g class="scene-lights">${back.lights}</g>
-      <g class="scene-base">${near.base}</g>
+      <g class="scene-base">${near.base}${near.dark}</g>
       <g class="scene-lights">${near.lights}</g>
       <g class="scene-base">
         <path d="M0 276 Q 220 244 440 258 T 860 254 T 1200 264 L1200 320 L0 320 Z" fill="#b7e0a8"></path>
@@ -365,8 +376,8 @@
       </g>
     </svg>`;
 
-  // 默认上午 9:00；每次进入活动都从这里开始
-  const state = { total: 9 * 3600, mode: "basic" };
+  // 默认上午 7:00；每次进入活动都从这里开始
+  const state = { total: 7 * 3600, mode: "basic" };
 
   let root = null;
   let host = null;
@@ -383,13 +394,15 @@
   let handEls = null;
   const skyGeom = { peak: 86 };
   // 太阳/月亮沿弧线缓动的显示进度（0~1），与真实时间解耦，保证轨迹始终贴合抛物线
+  let sceneWindows = [];
+
   const skyAnim = {
-    target: 9,
-    sunP: 0.25,
-    moonP: 0,
+    target: 7,
+    sunP: 1 / 12,
+    moonP: 1,
     sunAlpha: 0,
     moonAlpha: 0,
-    sunUp: false,
+    sunUp: true,
     moonUp: false,
     raf: 0,
     last: 0,
@@ -436,6 +449,14 @@
     if (!root || typeof Speaker === "undefined") return;
     const p = parts(state.total);
     const showSecond = state.mode === "expert" && p.second > 0;
+    // 整点/半点优先用整句，避免“点”和“整/半”之间停顿过长
+    if (!showSecond && (p.minute === 0 || p.minute === 30)) {
+      const whole = clipUrl(`hm${pad2(p.hour)}_${pad2(p.minute)}`);
+      if (whole) {
+        Speaker.play([whole]);
+        return;
+      }
+    }
     const keys = [`h${pad2(p.hour)}`];
     if (showSecond) {
       // 带秒时分钟不能用“半/整”，改用完整读法片段（m00f / m30f）
@@ -488,6 +509,7 @@
     const night = nightFactor(t);
     skyRefs.stars.style.opacity = night;
     stage.style.setProperty("--night", night);
+    updateCityLights(t);
   }
 
   function render() {
@@ -625,7 +647,7 @@
   // ---------- 挂载 / 卸载 ----------
   function mount(container, hostApi) {
     host = hostApi || {};
-    state.total = 9 * 3600;
+    state.total = 7 * 3600;
     state.mode = "basic";
     audioSet = new Set(window.CLOCK_AUDIO || []);
 
@@ -648,12 +670,10 @@
           <div class="clock-cloud cloud-a"></div>
           <div class="clock-cloud cloud-b"></div>
           <div class="clock-cloud cloud-c"></div>
-          ${SCENE_SVG}
         </div>
         <header class="clock-topbar">
           <div class="clock-topbar-left">
             <button type="button" class="clock-back">返回</button>
-            <span class="clock-title">认识时钟</span>
           </div>
           <div class="clock-mode" role="group" aria-label="选择模式">
             <button type="button" data-mode="basic" class="active">入门</button>
@@ -676,6 +696,7 @@
           <div class="sky-moon clock-orb">${MOON_SVG}</div>
           <div class="sky-sun clock-orb">${SUN_SVG}</div>
         </div>
+        ${SCENE_SVG}
       </div>`;
 
     root = container.firstElementChild;
@@ -688,6 +709,13 @@
       minute: root.querySelector(".hand-minute"),
       second: root.querySelector(".hand-second"),
     };
+    // 每扇亮灯的窗户带着自己的随机开关时间，时间变化时按需点亮或熄灭
+    sceneWindows = Array.from(root.querySelectorAll(".scene-lit")).map((el) => ({
+      el,
+      on: Number(el.getAttribute("data-on")),
+      off: Number(el.getAttribute("data-off")),
+      lit: false,
+    }));
 
     // 刻度与数字
     const numbers = [];
@@ -726,12 +754,12 @@
     dial.addEventListener("pointercancel", endDrag);
     window.addEventListener("resize", onResize);
 
-    skyAnim.target = 9;
-    skyAnim.sunP = 0.25;
-    skyAnim.moonP = 0;
+    skyAnim.target = 7;
+    skyAnim.sunP = 1 / 12;
+    skyAnim.moonP = 1;
     skyAnim.sunAlpha = 0;
     skyAnim.moonAlpha = 0;
-    skyAnim.sunUp = false;
+    skyAnim.sunUp = true;
     skyAnim.moonUp = false;
     computeSkyGeometry();
     render();

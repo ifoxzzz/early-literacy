@@ -1,0 +1,212 @@
+/* 趣味小课堂：小书桌入口 + 活动大厅的“壳”样式。
+   各活动自己的样式放在 activities/<id>/activity.css，并统一加作用域前缀，
+   不要写进这里，避免与识字、写字等现有页面的样式混在一起。 */
+
+/* ---------- 小书桌左上角入口：与右上角礼物橱窗同尺寸、同结构 ---------- */
+.volume-activities {
+  --act-size: 46px;
+  --act-gap: 2px;
+  --act-pad: 3px;
+  justify-self: start;
+  display: block;
+  width: var(--act-size);
+  height: var(--act-size);
+  padding: var(--act-pad);
+  box-sizing: border-box;
+  border: 1.5px solid #a9d3c4;
+  border-radius: calc(var(--act-size) * 0.26);
+  background: linear-gradient(155deg, #fbfffd 0%, #e6f7ef 58%, #d2ecdf 100%);
+  box-shadow: 0 2px 0 #b6dccb, 0 4px 10px rgba(63, 140, 115, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  font: inherit;
+  -webkit-tap-highlight-color: transparent;
+  animation: activity-entry-breathe 3.6s ease-in-out infinite;
+}
+
+.volume-activities:active {
+  transform: scale(0.94);
+}
+
+@keyframes activity-entry-breathe {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 1.045;
+  }
+}
+
+.volume-activities .act-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: var(--act-gap);
+  width: 100%;
+  height: 100%;
+}
+
+.volume-activities .act-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 22%;
+  background: rgba(255, 255, 255, 0.74);
+  font-size: calc(var(--act-size) * 0.3);
+  line-height: 1;
+}
+
+.volume-activities .act-cell.is-empty {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* ---------- 活动大厅 ---------- */
+.activities-owner {
+  font-size: calc(clamp(15px, 3.2vmin, 19px) * var(--fs));
+  color: #b09a7d;
+  margin-bottom: 14px;
+}
+
+/* 大图标网格：宽度不足时自动换行，内容多时内部滚动 */
+.activities-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-auto-rows: minmax(150px, auto);
+  align-content: start;
+  justify-items: center;
+  gap: 16px;
+  padding: 4px;
+  margin-bottom: 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.activities-grid.scrolling {
+  scrollbar-color: #e0cba8 transparent;
+}
+
+.activities-grid.fade-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 20px);
+  mask-image: linear-gradient(to bottom, transparent, #000 20px);
+}
+
+.activities-grid.fade-bottom {
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 20px);
+  mask-image: linear-gradient(to top, transparent, #000 20px);
+}
+
+.activities-grid::-webkit-scrollbar {
+  width: 8px;
+}
+
+.activities-grid::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.activities-grid::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.activities-grid.scrolling::-webkit-scrollbar-thumb {
+  background: #e0cba8;
+}
+
+.activity-card {
+  position: relative;
+  width: 100%;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 150px;
+  padding: 18px 12px;
+  box-sizing: border-box;
+  border: 3px solid #e6c68f;
+  border-radius: 22px;
+  background: linear-gradient(160deg, #fffdf6 0%, #fdf3dd 100%);
+  box-shadow: 0 4px 0 #e2c795, 0 8px 18px rgba(176, 128, 52, 0.14);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.activity-card:active {
+  transform: translateY(2px) scale(0.97);
+  box-shadow: 0 2px 0 #e2c795, 0 4px 10px rgba(176, 128, 52, 0.14);
+}
+
+.activity-icon {
+  font-size: clamp(48px, 12vmin, 76px);
+  line-height: 1;
+}
+
+.activity-name {
+  font-size: calc(clamp(18px, 4vmin, 24px) * var(--fs));
+  font-weight: 700;
+  color: #7a5a2e;
+}
+
+.activity-desc {
+  font-size: calc(clamp(13px, 2.8vmin, 16px) * var(--fs));
+  color: #9b8669;
+}
+
+.activity-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f0e2c8;
+  color: #a07f4c;
+  font-size: calc(12px * var(--fs));
+}
+
+/* 尚未实现的活动：保留卡片形状，但不可点、不抢注意力 */
+.activity-card.is-soon {
+  cursor: default;
+  opacity: 0.72;
+  filter: saturate(0.7);
+}
+
+.activity-card.is-soon:active {
+  transform: none;
+  box-shadow: 0 4px 0 #e2c795, 0 8px 18px rgba(176, 128, 52, 0.14);
+}
+
+.activities-empty {
+  font-size: calc(clamp(16px, 3.6vmin, 20px) * var(--fs));
+  color: #b09a7d;
+}
+
+/* 具体活动按需加载时的占位提示（活动自身样式尚未就绪） */
+.activity-loading {
+  font-size: calc(clamp(18px, 4vmin, 24px) * var(--fs));
+  color: #b09a7d;
+}
+
+.activity-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .volume-activities {
+    animation: none;
+  }
+
+  .activity-card {
+    transition: none;
+  }
+}

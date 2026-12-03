@@ -1,0 +1,492 @@
+/* 趣味小课堂：认识时钟
+   所有类名统一加 clock- / sky- 前缀，只在本活动挂载期间生效。 */
+
+#view-activity.activity-view {
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.clock-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  --dial: min(52vh, 88vw, 430px);
+  --orb: clamp(54px, 11.5vmin, 92px);
+  --night: 0;
+  background: linear-gradient(180deg, var(--sky-top, #8fd3f4), var(--sky-bottom, #dff5ff));
+}
+
+/* ---------- 天空 ---------- */
+.clock-sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.clock-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s linear;
+}
+
+.clock-stars i {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: #fffdf2;
+  box-shadow: 0 0 6px rgba(255, 252, 230, 0.9);
+  animation: clock-twinkle 2.6s ease-in-out infinite;
+}
+
+/* 太阳/月亮单独一层：压在表盘之上、顶栏之下，进入表盘时降到 50% 透明度 */
+.clock-orbs {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+}
+
+@keyframes clock-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.clock-orb {
+  position: absolute;
+  width: var(--orb);
+  height: var(--orb);
+  transform: translate(-50%, 50%);
+  opacity: 0;
+}
+
+.clock-orb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  animation: clock-orb-float 6s ease-in-out infinite;
+}
+
+@keyframes clock-orb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.sky-sun {
+  filter: drop-shadow(0 0 16px rgba(255, 214, 106, 0.85));
+}
+
+/* 太阳光芒：整体缓慢旋转，三角形一伸一缩 */
+.sun-rays-spin,
+.sun-rays-pulse {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+
+.sun-rays-spin {
+  animation: clock-sun-spin 18s linear infinite;
+}
+
+.sun-rays-pulse {
+  animation: clock-sun-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes clock-sun-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes clock-sun-pulse {
+  0%,
+  100% {
+    transform: scale(0.92);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+.sky-moon {
+  filter: drop-shadow(0 0 14px rgba(238, 235, 200, 0.7));
+}
+
+.clock-cloud {
+  position: absolute;
+  left: 0;
+  width: clamp(70px, 15vw, 128px);
+  height: clamp(22px, 4.6vw, 38px);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.76);
+  filter: brightness(calc(1 - var(--night) * 0.5));
+  animation: clock-drift 34s linear infinite;
+}
+
+.clock-cloud::before,
+.clock-cloud::after {
+  content: "";
+  position: absolute;
+  background: inherit;
+  border-radius: 50%;
+}
+
+.clock-cloud::before {
+  width: 52%;
+  height: 150%;
+  left: 14%;
+  bottom: 32%;
+}
+
+.clock-cloud::after {
+  width: 38%;
+  height: 120%;
+  right: 12%;
+  bottom: 26%;
+}
+
+.cloud-a {
+  top: 16%;
+  animation-duration: 42s;
+  animation-delay: -8s;
+}
+
+.cloud-b {
+  top: 30%;
+  animation-duration: 56s;
+  animation-delay: -30s;
+  scale: 0.82;
+  opacity: 0.85;
+}
+
+.cloud-c {
+  top: 9%;
+  animation-duration: 64s;
+  animation-delay: -48s;
+  scale: 0.66;
+  opacity: 0.7;
+}
+
+@keyframes clock-drift {
+  from {
+    transform: translateX(-18vw);
+  }
+  to {
+    transform: translateX(112vw);
+  }
+}
+
+/* 底部近景：远景城市、房子、路灯；夜间由 --night 点亮窗户与路灯 */
+.clock-scene {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 30%;
+  display: block;
+  pointer-events: none;
+}
+
+.scene-base {
+  filter: brightness(calc(1 - var(--night) * 0.38));
+}
+
+.scene-lights {
+  opacity: var(--night);
+  transition: opacity 0.4s linear;
+}
+
+/* ---------- 顶部按钮 ---------- */
+.clock-topbar {
+  position: relative;
+  z-index: 12;
+  flex: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) clamp(12px, 3.5vw, 24px) 0;
+}
+
+.clock-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.clock-back,
+.clock-mode button {
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clock-back {
+  padding: 6px 18px;
+  border: 2px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.88);
+  color: #8a6a3e;
+  font-size: calc(clamp(14px, 3vmin, 18px) * var(--fs));
+  box-shadow: 0 2px 0 #e8c896;
+}
+
+.clock-back:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+/* 标题放在返回按钮旁边，给正午的太阳让出顶部中间的位置 */
+.clock-title {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  color: #7a5a2e;
+  font-size: calc(clamp(16px, 3.2vmin, 21px) * var(--fs));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.clock-mode {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.88);
+}
+
+.clock-mode button {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 14px;
+  background: transparent;
+  color: #8a6a3e;
+  font-size: calc(clamp(14px, 3vmin, 18px) * var(--fs));
+}
+
+.clock-mode button.active {
+  background: #63b7a3;
+  color: #fff;
+  box-shadow: 0 2px 0 #3f8c7a;
+}
+
+/* ---------- 表盘 ---------- */
+.clock-main {
+  position: relative;
+  z-index: 10;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.2vh, 22px);
+  padding: 8px 16px;
+}
+
+.clock-dial {
+  position: relative;
+  flex: none;
+  width: var(--dial);
+  height: var(--dial);
+  border-radius: 50%;
+  border: calc(var(--dial) * 0.028) solid #ffd9a8;
+  background: radial-gradient(circle at 50% 36%, #fffdf6 0%, #fff3dc 70%, #f7e5c2 100%);
+  box-shadow: 0 8px 0 #e8c896, 0 18px 30px rgba(122, 90, 46, 0.18),
+    inset 0 0 0 6px rgba(255, 255, 255, 0.75);
+  touch-action: none;
+  cursor: grab;
+}
+
+.clock-dial.is-dragging {
+  cursor: grabbing;
+}
+
+.clock-numbers {
+  position: absolute;
+  inset: 0;
+}
+
+.clock-tick {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.clock-tick::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 6%;
+  width: calc(var(--dial) * 0.008);
+  height: 2.6%;
+  border-radius: 999px;
+  background: #e2d2b2;
+  transform: translateX(-50%);
+}
+
+.clock-tick.major::before {
+  width: calc(var(--dial) * 0.016);
+  height: 4.6%;
+  background: #8ecbbd;
+}
+
+.clock-num {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  font-size: calc(var(--dial) * 0.074);
+  font-weight: 700;
+  color: #7a5a2e;
+  line-height: 1;
+}
+
+.clock-hand {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: rotate(var(--rot, 0deg));
+  transform-origin: 50% 50%;
+  transition: transform 0.28s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+.clock-dial.is-dragging .clock-hand {
+  transition: none;
+}
+
+.hand-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+}
+
+.hand-hour {
+  z-index: 3;
+}
+
+.hand-hour .hand-bar {
+  width: calc(var(--dial) * 0.05);
+  height: 27%;
+  background: linear-gradient(180deg, #6cc0aa, #3f8c7a);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8), 0 2px 6px rgba(63, 140, 122, 0.35);
+}
+
+.hand-minute {
+  z-index: 4;
+}
+
+.hand-minute .hand-bar {
+  width: calc(var(--dial) * 0.036);
+  height: 36%;
+  background: linear-gradient(180deg, #ffb066, #ef8b3c);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8), 0 2px 6px rgba(209, 138, 46, 0.3);
+}
+
+.hand-second {
+  z-index: 5;
+}
+
+.hand-second .hand-bar {
+  width: calc(var(--dial) * 0.014);
+  height: 40%;
+  bottom: 46%;
+  background: #e76f51;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75);
+}
+
+.clock-pin {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--dial) * 0.08);
+  height: calc(var(--dial) * 0.08);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #fff7dc, #f2a541 62%, #d18a2e);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.9), 0 2px 6px rgba(122, 90, 46, 0.3);
+}
+
+/* 三档模式：入门只留时针，进阶加分钟，高手再加秒针 */
+.hand-minute,
+.hand-second {
+  transition: transform 0.28s cubic-bezier(0.34, 1.3, 0.64, 1), opacity 0.24s ease;
+}
+
+.clock-stage[data-mode="basic"] .hand-minute,
+.clock-stage[data-mode="basic"] .hand-second,
+.clock-stage[data-mode="advanced"] .hand-second {
+  opacity: 0;
+}
+
+/* ---------- 读数与提示 ---------- */
+.clock-readout {
+  flex: none;
+  padding: 6px clamp(18px, 5vw, 34px);
+  border: 3px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.9);
+  color: #7a5a2e;
+  font-size: calc(clamp(20px, 4.4vmin, 32px) * var(--fs));
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 0 rgba(232, 200, 150, 0.9);
+}
+
+.clock-tip {
+  position: relative;
+  z-index: 12;
+  flex: none;
+  margin: 0 auto calc(12px + env(safe-area-inset-bottom));
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #7f7358;
+  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
+}
+
+@media (max-width: 520px) {
+  .clock-title {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock-cloud,
+  .clock-stars i,
+  .clock-orb svg,
+  .sun-rays-spin,
+  .sun-rays-pulse {
+    animation: none;
+  }
+
+  .clock-hand,
+  .clock-orb {
+    transition: none;
+  }
+}

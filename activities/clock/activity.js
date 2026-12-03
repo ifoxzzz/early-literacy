@@ -1,0 +1,761 @@
+// 趣味小课堂：认识时钟
+//
+// 交互约定：
+//   - 入门模式只显示时针，拖动一格是半小时（1 点、1 点半、2 点……）；
+//   - 进阶模式显示分针、秒针，分针/秒针都按“一格”拖动，秒针跨过 59→0 时分针进位；
+//   - 内部统一用 24 小时制，表盘按 12 小时展示，播报用“上午九点半”这种说法；
+//   - 拖动结束（松手）后播报当前时间，秒针不播报；
+//   - 背景天空随 24 小时连续变化：太阳 6 点升起、12 点最高、18 点落下，月亮相反。
+(function () {
+  "use strict";
+
+  const CN_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+
+  // 0~59 的中文读法：十二、二十、二十一、五十九……
+  function cnNumber(n) {
+    if (n < 10) return CN_DIGITS[n];
+    if (n < 20) return "十" + (n % 10 ? CN_DIGITS[n % 10] : "");
+    return CN_DIGITS[Math.floor(n / 10)] + "十" + (n % 10 ? CN_DIGITS[n % 10] : "");
+  }
+
+  // 时段：凌晨 / 上午 / 中午 / 下午 / 晚上（12 点单独说“中午十二点”）
+  function periodOf(hour) {
+    if (hour === 12) return "中午";
+    if (hour >= 6 && hour < 12) return "上午";
+    if (hour >= 13 && hour < 18) return "下午";
+    if (hour >= 18) return "晚上";
+    return "凌晨";
+  }
+
+  // 表盘小时读法：2 点说“两点”，12 点说“十二点”
+  function hourLabel(hour) {
+    const h = hour % 12 || 12;
+    return h === 2 ? "两" : cnNumber(h);
+  }
+
+  function minuteLabel(minute) {
+    if (minute === 0) return "整";
+    if (minute === 30) return "半";
+    if (minute < 10) return "零" + cnNumber(minute) + "分";
+    return cnNumber(minute) + "分";
+  }
+
+  function readoutText(p) {
+    const withSeconds = state.mode === "expert" && p.second > 0;
+    let minuteText;
+    if (withSeconds) {
+      // 带秒播报时，“整/半”要换成完整读法：零分、三十分
+      minuteText = p.minute === 0 ? "零分" : cnNumber(p.minute) + "分";
+    } else {
+      minuteText = minuteLabel(p.minute);
+    }
+    let text = `${periodOf(p.hour)}${hourLabel(p.hour)}点${minuteText}`;
+    if (withSeconds) {
+      text += (p.second < 10 ? "零" : "") + cnNumber(p.second) + "秒";
+    }
+    return text;
+  }
+
+  const pad2 = (n) => (n < 10 ? "0" + n : String(n));
+
+  // 天空颜色关键帧（按 24 小时线性插值），够用就好，避免引入复杂配色系统
+  const SKY_STOPS = [
+    { t: 0, top: [24, 38, 76], bottom: [52, 68, 116] },
+    { t: 4.5, top: [30, 44, 86], bottom: [78, 84, 132] },
+    { t: 6, top: [110, 118, 178], bottom: [255, 196, 156] },
+    { t: 7.5, top: [138, 205, 240], bottom: [255, 233, 205] },
+    { t: 12, top: [124, 203, 243], bottom: [219, 243, 255] },
+    { t: 16, top: [142, 206, 238], bottom: [255, 238, 204] },
+    { t: 18, top: [255, 158, 112], bottom: [255, 214, 161] },
+    { t: 19.5, top: [78, 66, 118], bottom: [176, 108, 130] },
+    { t: 21, top: [28, 42, 82], bottom: [58, 72, 120] },
+    { t: 24, top: [24, 38, 76], bottom: [52, 68, 116] },
+  ];
+
+  const mix = (a, b, p) => Math.round(a + (b - a) * p);
+
+  function skyColors(t) {
+    for (let i = 1; i < SKY_STOPS.length; i++) {
+      const a = SKY_STOPS[i - 1];
+      const b = SKY_STOPS[i];
+      if (t <= b.t) {
+        const p = (t - a.t) / (b.t - a.t || 1);
+        return {
+          top: `rgb(${mix(a.top[0], b.top[0], p)}, ${mix(a.top[1], b.top[1], p)}, ${mix(
+            a.top[2],
+            b.top[2],
+            p
+          )})`,
+          bottom: `rgb(${mix(a.bottom[0], b.bottom[0], p)}, ${mix(
+            a.bottom[1],
+            b.bottom[1],
+            p
+          )}, ${mix(a.bottom[2], b.bottom[2], p)})`,
+        };
+      }
+    }
+    return { top: "rgb(24, 38, 76)", bottom: "rgb(52, 68, 116)" };
+  }
+
+  // 夜间程度：用于星星淡入与夜色滤镜
+  function nightFactor(t) {
+    if (t <= 4.5 || t >= 19.5) return 1;
+    if (t < 6.5) return (6.5 - t) / 2;
+    if (t > 17.5) return (t - 17.5) / 2;
+    return 0;
+  }
+
+  // 把 0~1 的弧线进度映射到舞台坐标；太阳、月亮共用同一条抛物线
+  function applyOrb(el, p) {
+    const k = Math.min(1, Math.max(0, p));
+    el.style.left = 7 + 86 * k + "%";
+    el.style.bottom = 8 + (skyGeom.peak - 8) * 4 * k * (1 - k) + "%";
+  }
+
+  // 0（完全在表盘外）~ 1（完全进入表盘），用于把透明度平滑压到 50%
+  function dialOverlap(el) {
+    if (!dial) return 0;
+    const d = dial.getBoundingClientRect();
+    const o = el.getBoundingClientRect();
+    const dx = o.left + o.width / 2 - (d.left + d.width / 2);
+    const dy = o.top + o.height / 2 - (d.top + d.height / 2);
+    const dist = Math.hypot(dx, dy);
+    const rDial = d.width / 2;
+    const rOrb = o.width / 2;
+    const band = Math.max(1, rOrb * 1.4);
+    return Math.min(1, Math.max(0, (rDial + rOrb - dist) / band));
+  }
+
+  function skyAlphaTargets(t) {
+    const nt = t < 6 ? t + 24 : t;
+    const sunBase =
+      t >= 6 && t <= 18
+        ? Math.max(0, Math.min(1, (t - 6) / 0.6, (18 - t) / 0.6))
+        : 0;
+    const moonBase =
+      nt >= 18
+        ? Math.max(0, Math.min(1, (nt - 18) / 0.6, (30 - nt) / 0.6))
+        : 0;
+    return {
+      sun: sunBase * (1 - 0.5 * dialOverlap(skyRefs.sun)),
+      moon: moonBase * (1 - 0.5 * dialOverlap(skyRefs.moon)),
+    };
+  }
+
+  // 沿弧线缓动：对“进度”插值，而不是对 left/bottom 做 CSS 过渡，
+  // 这样太阳、月亮始终落在抛物线上，不会在快速转动时走直线抄近路。
+  function skyTick(now) {
+    skyAnim.raf = 0;
+    if (!root || !skyRefs) return;
+    if (!skyAnim.last) skyAnim.last = now;
+    const dt = Math.min(64, Math.max(0, now - skyAnim.last));
+    skyAnim.last = now;
+    const k = REDUCE_MOTION ? 1 : 1 - Math.exp(-dt / 90);
+    const t = skyAnim.target;
+    const nt = t < 6 ? t + 24 : t;
+    let moving = false;
+
+    if (t >= 6 && t <= 18) {
+      const target = (t - 6) / 12;
+      skyAnim.sunP += (target - skyAnim.sunP) * k;
+      if (Math.abs(target - skyAnim.sunP) > 0.0005) moving = true;
+      else skyAnim.sunP = target;
+    }
+    if (nt >= 18) {
+      const target = (nt - 18) / 12;
+      skyAnim.moonP += (target - skyAnim.moonP) * k;
+      if (Math.abs(target - skyAnim.moonP) > 0.0005) moving = true;
+      else skyAnim.moonP = target;
+    }
+
+    applyOrb(skyRefs.sun, skyAnim.sunP);
+    applyOrb(skyRefs.moon, skyAnim.moonP);
+
+    // 透明度：昼夜淡入淡出 × 进入表盘后压到 50%
+    const alpha = skyAlphaTargets(t);
+    const alphaK = REDUCE_MOTION ? 1 : 1 - Math.exp(-dt / 120);
+    skyAnim.sunAlpha += (alpha.sun - skyAnim.sunAlpha) * alphaK;
+    skyAnim.moonAlpha += (alpha.moon - skyAnim.moonAlpha) * alphaK;
+    if (Math.abs(alpha.sun - skyAnim.sunAlpha) > 0.002) moving = true;
+    else skyAnim.sunAlpha = alpha.sun;
+    if (Math.abs(alpha.moon - skyAnim.moonAlpha) > 0.002) moving = true;
+    else skyAnim.moonAlpha = alpha.moon;
+    skyRefs.sun.style.opacity = skyAnim.sunAlpha;
+    skyRefs.moon.style.opacity = skyAnim.moonAlpha;
+
+    if (moving) {
+      skyAnim.raf = requestAnimationFrame(skyTick);
+    } else {
+      skyAnim.last = 0;
+    }
+  }
+
+  function startSkyAnim() {
+    if (skyAnim.raf) return;
+    skyAnim.last = 0;
+    skyAnim.raf = requestAnimationFrame(skyTick);
+  }
+
+  // 按当前屏幕计算弧线峰值：11:00 / 13:00 的弧高约 0.972，
+  // 以“此时太阳完整位于表盘上方”为准，兼顾宽屏与窄屏。
+  function computeSkyGeometry() {
+    if (!stage || !dial || !skyRefs) return;
+    const stageH = stage.clientHeight || 1;
+    const stageRect = stage.getBoundingClientRect();
+    const dialTop =
+      ((dial.getBoundingClientRect().top - stageRect.top) / stageH) * 100;
+    const halfSun = ((skyRefs.sun.offsetWidth || 0) / 2 / stageH) * 100;
+    const required = 100 - dialTop + halfSun + 2;
+    const peak = 8 + Math.max(0, required - 8) / 0.972;
+    skyGeom.peak = Math.max(70, Math.min(100 - halfSun - 1, peak));
+  }
+
+  function onResize() {
+    computeSkyGeometry();
+    render();
+  }
+
+  // 太阳光芒：12 个宽底三角形交替长短，外层负责旋转，内层负责一伸一缩
+  const SUN_RAYS = (() => {
+    const rays = [];
+    const base = 26;
+    const half = (11.5 * Math.PI) / 180;
+    const point = (r, a) =>
+      `${(50 + Math.sin(a) * r).toFixed(2)},${(50 - Math.cos(a) * r).toFixed(2)}`;
+    for (let i = 0; i < 12; i++) {
+      const angle = (i * 30 * Math.PI) / 180;
+      const tip = i % 2 ? 43 : 48;
+      rays.push(
+        `<polygon points="${point(base, angle - half)} ${point(tip, angle)} ${point(
+          base,
+          angle + half
+        )}" fill="#eda62a" opacity="0.9"></polygon>`
+      );
+    }
+    return rays.join("");
+  })();
+
+  const SUN_SVG = `
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <radialGradient id="clockSunFill" cx="38%" cy="32%" r="72%">
+          <stop offset="0%" stop-color="#fff8c4"></stop>
+          <stop offset="38%" stop-color="#ffd93b"></stop>
+          <stop offset="78%" stop-color="#ffc21f"></stop>
+          <stop offset="100%" stop-color="#f29b0c"></stop>
+        </radialGradient>
+      </defs>
+      <g class="sun-rays-spin">
+        <g class="sun-rays-pulse">${SUN_RAYS}</g>
+      </g>
+      <circle cx="50" cy="50" r="30" fill="url(#clockSunFill)"></circle>
+      <circle cx="38.5" cy="45" r="4.3" fill="#5a3a12"></circle>
+      <circle cx="61.5" cy="45" r="4.3" fill="#5a3a12"></circle>
+      <ellipse cx="32.5" cy="54" rx="5.2" ry="3.2" fill="#ff9b9b" opacity="0.75"></ellipse>
+      <ellipse cx="67.5" cy="54" rx="5.2" ry="3.2" fill="#ff9b9b" opacity="0.75"></ellipse>
+      <path d="M42 55 q8 7 16 0" stroke="#5a3a12" stroke-width="3" fill="none" stroke-linecap="round"></path>
+    </svg>`;
+
+  // 底部远景：两层扁平楼宇 + 山坡；夜间楼宇窗户整齐亮起
+  const SCENE_BACK = [
+    [6, 216, 46, 64],
+    [58, 210, 52, 70],
+    [116, 222, 40, 58],
+    [162, 212, 54, 68],
+    [222, 220, 44, 60],
+    [272, 208, 56, 72],
+    [334, 218, 46, 62],
+    [386, 210, 50, 70],
+    [442, 224, 38, 56],
+    [486, 212, 58, 68],
+    [550, 220, 44, 60],
+    [600, 206, 54, 74],
+    [660, 216, 48, 64],
+    [714, 210, 46, 70],
+    [766, 222, 58, 58],
+    [830, 208, 44, 72],
+    [880, 218, 52, 62],
+    [938, 206, 46, 74],
+    [990, 216, 58, 64],
+    [1054, 210, 44, 70],
+    [1104, 222, 50, 58],
+    [1160, 208, 54, 72],
+  ];
+  const SCENE_NEAR = [
+    [24, 224, 58, 54],
+    [96, 228, 46, 50],
+    [156, 220, 64, 58],
+    [234, 230, 50, 48],
+    [298, 222, 62, 56],
+    [374, 228, 46, 50],
+    [434, 218, 68, 60],
+    [516, 230, 48, 48],
+    [578, 222, 60, 56],
+    [652, 228, 54, 50],
+    [720, 220, 62, 58],
+    [796, 230, 48, 48],
+    [858, 222, 64, 56],
+    [936, 228, 50, 50],
+    [1000, 220, 60, 58],
+    [1074, 230, 48, 48],
+    [1136, 222, 56, 56],
+  ];
+
+  const SCENE_SVG = (() => {
+    // 每栋楼都排一整格整齐的小窗；远景两层楼叠在一起形成层次
+    const build = (list, color, winColor) => {
+      const base = list
+        .map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${color}"></rect>`)
+        .join("");
+      const lights = list
+        .map(([x, y, w, h]) => {
+          const ww = 3;
+          const wh = 4.5;
+          const gapX = 9;
+          const gapY = 10;
+          const cols = Math.max(1, Math.floor((w - 8) / gapX));
+          const rows = Math.max(1, Math.floor((h - 8) / gapY));
+          const startX = x + (w - ((cols - 1) * gapX + ww)) / 2;
+          const startY = y + (h - ((rows - 1) * gapY + wh)) / 2;
+          let out = "";
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              out += `<rect x="${startX + c * gapX}" y="${startY + r * gapY}" width="${ww}" height="${wh}" fill="${winColor}"></rect>`;
+            }
+          }
+          return out;
+        })
+        .join("");
+      return { base, lights };
+    };
+    const back = build(SCENE_BACK, "#b6ccda", "#ffe9a8");
+    const near = build(SCENE_NEAR, "#9ab6c9", "#ffe28a");
+    return `
+    <svg class="clock-scene" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <g class="scene-base">${back.base}</g>
+      <g class="scene-lights">${back.lights}</g>
+      <g class="scene-base">${near.base}</g>
+      <g class="scene-lights">${near.lights}</g>
+      <g class="scene-base">
+        <path d="M0 276 Q 220 244 440 258 T 860 254 T 1200 264 L1200 320 L0 320 Z" fill="#b7e0a8"></path>
+        <path d="M0 298 Q 300 272 620 288 T 1200 282 L1200 320 L0 320 Z" fill="#8ecb82"></path>
+      </g>
+    </svg>`;
+  })();
+
+  const MOON_SVG = `
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <radialGradient id="clockMoonFill" cx="32%" cy="72%" r="78%">
+          <stop offset="0%" stop-color="#fff8cc"></stop>
+          <stop offset="45%" stop-color="#ffe98f"></stop>
+          <stop offset="100%" stop-color="#f3c94a"></stop>
+        </radialGradient>
+        <mask id="clockMoonMask">
+          <rect width="100" height="100" fill="black"></rect>
+          <circle cx="50" cy="50" r="32" fill="white"></circle>
+          <circle cx="72" cy="30" r="41" fill="black"></circle>
+        </mask>
+      </defs>
+      <g mask="url(#clockMoonMask)">
+        <circle cx="50" cy="50" r="32" fill="url(#clockMoonFill)"></circle>
+        <circle cx="38" cy="57" r="3.8" fill="#5a3a12"></circle>
+        <ellipse cx="33" cy="70" rx="4.2" ry="2.6" fill="#ff9b9b" opacity="0.7"></ellipse>
+        <path d="M30 63 q4 4.5 9 2" stroke="#5a3a12" stroke-width="2.8" fill="none" stroke-linecap="round"></path>
+      </g>
+    </svg>`;
+
+  // 默认上午 9:00；每次进入活动都从这里开始
+  const state = { total: 9 * 3600, mode: "basic" };
+
+  let root = null;
+  let host = null;
+  let drag = null;
+  let announceTimer = 0;
+  let audioSet = new Set();
+  let audioPrimed = false;
+
+  let stage = null;
+  let dial = null;
+  let readout = null;
+  let tip = null;
+  let skyRefs = null;
+  let handEls = null;
+  const skyGeom = { peak: 86 };
+  // 太阳/月亮沿弧线缓动的显示进度（0~1），与真实时间解耦，保证轨迹始终贴合抛物线
+  const skyAnim = {
+    target: 9,
+    sunP: 0.25,
+    moonP: 0,
+    sunAlpha: 0,
+    moonAlpha: 0,
+    sunUp: false,
+    moonUp: false,
+    raf: 0,
+    last: 0,
+  };
+  const REDUCE_MOTION =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function parts(total) {
+    const value = ((total % 86400) + 86400) % 86400;
+    return {
+      total: value,
+      hour: Math.floor(value / 3600) % 24,
+      minute: Math.floor(value / 60) % 60,
+      second: value % 60,
+    };
+  }
+
+  // 三根指针的角度：时针随分钟连续走，分针/秒针各按整格显示更清楚
+  function angles() {
+    const p = parts(state.total);
+    return {
+      hour: (((p.hour % 12) * 60 + p.minute) / 720) * 360,
+      minute: (p.minute / 60) * 360,
+      second: (p.second / 60) * 360,
+    };
+  }
+
+  function clipUrl(key) {
+    if (!audioSet.has(key)) return "";
+    const rel = `clock/${key}.mp3`;
+    const ver = Resource.hash(rel) || window.APP_VERSION || "1";
+    return Resource.url(`assets/audio/${rel}?h=${ver}`);
+  }
+
+  function preloadAudio() {
+    if (audioPrimed || !audioSet.size) return;
+    audioPrimed = true;
+    const urls = [...audioSet].map(clipUrl).filter(Boolean);
+    if (urls.length) Resource.preload(urls);
+  }
+
+  function announce() {
+    if (!root || typeof Speaker === "undefined") return;
+    const p = parts(state.total);
+    const showSecond = state.mode === "expert" && p.second > 0;
+    const keys = [`h${pad2(p.hour)}`];
+    if (showSecond) {
+      // 带秒时分钟不能用“半/整”，改用完整读法片段（m00f / m30f）
+      keys.push(
+        p.minute === 0 ? "m00f" : p.minute === 30 ? "m30f" : `m${pad2(p.minute)}`
+      );
+      keys.push(`s${pad2(p.second)}`);
+    } else {
+      keys.push(`m${pad2(p.minute)}`);
+    }
+    const urls = keys.map(clipUrl);
+    if (urls.every(Boolean)) {
+      Speaker.play(urls);
+      return;
+    }
+    Speaker.speak(readoutText(p));
+  }
+
+  function scheduleAnnounce(delay) {
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(() => {
+      announceTimer = 0;
+      announce();
+    }, delay == null ? 220 : delay);
+  }
+
+  function updateSky(t) {
+    computeSkyGeometry();
+    const colors = skyColors(t);
+    stage.style.setProperty("--sky-top", colors.top);
+    stage.style.setProperty("--sky-bottom", colors.bottom);
+
+    const nt = t < 6 ? t + 24 : t;
+    const sunUp = t >= 6 && t <= 18;
+    const moonUp = nt >= 18;
+
+    skyAnim.target = t;
+    // 刚升起时直接落到弧线起点；不在天上的那颗先归位，避免再次出现时滑过天空
+    if (sunUp && !skyAnim.sunUp) skyAnim.sunP = (t - 6) / 12;
+    if (!sunUp) skyAnim.sunP = t < 6 ? 0 : 1;
+    if (moonUp && !skyAnim.moonUp) skyAnim.moonP = (nt - 18) / 12;
+    if (!moonUp) skyAnim.moonP = 0;
+    skyAnim.sunUp = sunUp;
+    skyAnim.moonUp = moonUp;
+
+    applyOrb(skyRefs.sun, skyAnim.sunP);
+    applyOrb(skyRefs.moon, skyAnim.moonP);
+    startSkyAnim();
+
+    const night = nightFactor(t);
+    skyRefs.stars.style.opacity = night;
+    stage.style.setProperty("--night", night);
+  }
+
+  function render() {
+    if (!root) return;
+    const p = parts(state.total);
+    const a = angles();
+    handEls.hour.style.setProperty("--rot", a.hour + "deg");
+    handEls.minute.style.setProperty("--rot", a.minute + "deg");
+    handEls.second.style.setProperty("--rot", a.second + "deg");
+    readout.textContent = readoutText(p);
+    updateSky(p.hour + p.minute / 60 + p.second / 3600);
+  }
+
+  function snapHalfHour(total) {
+    const snapped = Math.round(total / 1800) * 1800;
+    return ((snapped % 86400) + 86400) % 86400;
+  }
+
+  function setMode(mode) {
+    if (mode !== "basic" && mode !== "advanced" && mode !== "expert") return;
+    if (state.mode === mode) return;
+    state.mode = mode;
+    // 从其他模式切回入门时，时间吸附到最近的整点/半点
+    if (mode === "basic") state.total = snapHalfHour(state.total);
+    stage.dataset.mode = mode;
+    root.querySelectorAll(".clock-mode button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === mode);
+    });
+    tip.textContent =
+      mode === "basic"
+        ? "拖动时针，看看现在是几点"
+        : mode === "advanced"
+        ? "拖动时针或分针，分针走一格是一分钟"
+        : "三根针都能拖，秒针走一格是一秒钟";
+    render();
+    scheduleAnnounce(320);
+  }
+
+  // ---------- 拖动指针 ----------
+  function pointerInfo(e) {
+    const rect = dial.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    return {
+      angle: ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360,
+      radius: Math.hypot(dx, dy) / (rect.width / 2),
+    };
+  }
+
+  // 按“指针方向 + 可点范围”挑最近的一根针：小朋友手指粗，判定放宽一些
+  function pickHand(info) {
+    const degs = angles();
+    const visible =
+      state.mode === "basic"
+        ? ["hour"]
+        : state.mode === "advanced"
+        ? ["hour", "minute"]
+        : ["hour", "minute", "second"];
+    const limits = { hour: [0.08, 0.62, 30], minute: [0.08, 0.8, 16], second: [0.08, 0.9, 11] };
+    let picked = "";
+    let best = 1;
+    visible.forEach((hand) => {
+      const [minR, maxR, tolerance] = limits[hand];
+      if (info.radius < minR || info.radius > maxR) return;
+      const raw = Math.abs(info.angle - degs[hand]);
+      const diff = Math.min(raw, 360 - raw);
+      const score = diff / tolerance;
+      if (score <= 1 && score < best) {
+        best = score;
+        picked = hand;
+      }
+    });
+    return picked;
+  }
+
+  function applyDrag() {
+    if (!drag) return;
+    let next = drag.base;
+    if (drag.hand === "hour") {
+      // 360° = 12 小时 = 720 分钟；吸附到半小时，并把秒清零
+      const minutes = drag.base / 60 + drag.accum * 2;
+      next = Math.round(minutes / 30) * 30 * 60;
+    } else if (drag.hand === "minute") {
+      // 分针一格 = 6° = 1 分钟，秒保持不变
+      const baseMinutes = Math.floor(drag.base / 60);
+      const baseSeconds = drag.base % 60;
+      next = (baseMinutes + Math.round(drag.accum / 6)) * 60 + baseSeconds;
+    } else {
+      // 秒针一格 = 6° = 1 秒，跨 59→0 时由总秒数自然进位
+      next = drag.base + Math.round(drag.accum / 6);
+    }
+    state.total = ((next % 86400) + 86400) % 86400;
+    render();
+  }
+
+  function onPointerDown(e) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const info = pointerInfo(e);
+    const hand = pickHand(info);
+    if (!hand) return;
+    e.preventDefault();
+    drag = { hand, last: info.angle, accum: 0, base: state.total };
+    dial.classList.add("is-dragging");
+    try {
+      dial.setPointerCapture(e.pointerId);
+    } catch (err) {}
+  }
+
+  function onPointerMove(e) {
+    if (!drag) return;
+    e.preventDefault();
+    const angle = pointerInfo(e).angle;
+    let delta = angle - drag.last;
+    if (delta > 180) delta -= 360;
+    else if (delta < -180) delta += 360;
+    drag.last = angle;
+    drag.accum += delta;
+    applyDrag();
+  }
+
+  function endDrag(e) {
+    if (!drag) return;
+    const hand = drag.hand;
+    drag = null;
+    dial.classList.remove("is-dragging");
+    try {
+      dial.releasePointerCapture(e.pointerId);
+    } catch (err) {}
+    // 秒针只在显示它的“高手”模式里播报
+    if (hand !== "second" || state.mode === "expert") scheduleAnnounce();
+  }
+
+  // ---------- 挂载 / 卸载 ----------
+  function mount(container, hostApi) {
+    host = hostApi || {};
+    state.total = 9 * 3600;
+    state.mode = "basic";
+    audioSet = new Set(window.CLOCK_AUDIO || []);
+
+    const stars = [];
+    for (let i = 0; i < 34; i++) {
+      const size = (1.5 + Math.random() * 2.5).toFixed(1);
+      stars.push(
+        `<i style="left:${(Math.random() * 100).toFixed(1)}%;top:${(
+          Math.random() * 70
+        ).toFixed(1)}%;width:${size}px;height:${size}px;animation-delay:${(
+          Math.random() * 2.6
+        ).toFixed(2)}s"></i>`
+      );
+    }
+
+    container.innerHTML = `
+      <div class="clock-stage" data-mode="basic">
+        <div class="clock-sky" aria-hidden="true">
+          <div class="clock-stars">${stars.join("")}</div>
+          <div class="clock-cloud cloud-a"></div>
+          <div class="clock-cloud cloud-b"></div>
+          <div class="clock-cloud cloud-c"></div>
+          ${SCENE_SVG}
+        </div>
+        <header class="clock-topbar">
+          <div class="clock-topbar-left">
+            <button type="button" class="clock-back">返回</button>
+            <span class="clock-title">认识时钟</span>
+          </div>
+          <div class="clock-mode" role="group" aria-label="选择模式">
+            <button type="button" data-mode="basic" class="active">入门</button>
+            <button type="button" data-mode="advanced">进阶</button>
+            <button type="button" data-mode="expert">高手</button>
+          </div>
+        </header>
+        <main class="clock-main">
+          <div class="clock-dial" role="img" aria-label="时钟表盘">
+            <div class="clock-numbers"></div>
+            <div class="clock-hand hand-hour"><span class="hand-bar"></span></div>
+            <div class="clock-hand hand-minute"><span class="hand-bar"></span></div>
+            <div class="clock-hand hand-second"><span class="hand-bar"></span></div>
+            <span class="clock-pin"></span>
+          </div>
+          <div class="clock-readout" aria-live="polite"></div>
+        </main>
+        <p class="clock-tip">拖动时针，看看现在是几点</p>
+        <div class="clock-orbs" aria-hidden="true">
+          <div class="sky-moon clock-orb">${MOON_SVG}</div>
+          <div class="sky-sun clock-orb">${SUN_SVG}</div>
+        </div>
+      </div>`;
+
+    root = container.firstElementChild;
+    stage = root;
+    dial = root.querySelector(".clock-dial");
+    readout = root.querySelector(".clock-readout");
+    tip = root.querySelector(".clock-tip");
+    handEls = {
+      hour: root.querySelector(".hand-hour"),
+      minute: root.querySelector(".hand-minute"),
+      second: root.querySelector(".hand-second"),
+    };
+
+    // 刻度与数字
+    const numbers = [];
+    for (let i = 0; i < 60; i++) {
+      numbers.push(
+        `<i class="clock-tick${i % 5 ? "" : " major"}" style="transform:rotate(${
+          i * 6
+        }deg)"></i>`
+      );
+    }
+    for (let n = 1; n <= 12; n++) {
+      const rad = (n * 30 * Math.PI) / 180;
+      const left = 50 + Math.sin(rad) * 37;
+      const top = 50 - Math.cos(rad) * 37;
+      numbers.push(
+        `<span class="clock-num" style="left:${left}%;top:${top}%">${n}</span>`
+      );
+    }
+    root.querySelector(".clock-numbers").innerHTML = numbers.join("");
+
+    skyRefs = {
+      sun: root.querySelector(".sky-sun"),
+      moon: root.querySelector(".sky-moon"),
+      stars: root.querySelector(".clock-stars"),
+    };
+
+    root.querySelector(".clock-back").addEventListener("click", () => {
+      if (host && typeof host.back === "function") host.back();
+    });
+    root.querySelectorAll(".clock-mode button").forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+    dial.addEventListener("pointerdown", onPointerDown);
+    dial.addEventListener("pointermove", onPointerMove);
+    dial.addEventListener("pointerup", endDrag);
+    dial.addEventListener("pointercancel", endDrag);
+    window.addEventListener("resize", onResize);
+
+    skyAnim.target = 9;
+    skyAnim.sunP = 0.25;
+    skyAnim.moonP = 0;
+    skyAnim.sunAlpha = 0;
+    skyAnim.moonAlpha = 0;
+    skyAnim.sunUp = false;
+    skyAnim.moonUp = false;
+    computeSkyGeometry();
+    render();
+    preloadAudio();
+  }
+
+  function unmount() {
+    clearTimeout(announceTimer);
+    announceTimer = 0;
+    if (skyAnim.raf) cancelAnimationFrame(skyAnim.raf);
+    skyAnim.raf = 0;
+    skyAnim.last = 0;
+    window.removeEventListener("resize", onResize);
+    drag = null;
+    root = null;
+    host = null;
+    stage = null;
+    dial = null;
+    readout = null;
+    tip = null;
+    skyRefs = null;
+    handEls = null;
+    if (typeof Speaker !== "undefined") Speaker.stop();
+  }
+
+  (window.ActivityModules = window.ActivityModules || {}).clock = { mount, unmount };
+})();

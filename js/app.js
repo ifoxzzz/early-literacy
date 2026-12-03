@@ -37,6 +37,8 @@
   const views = {
     home: $("#view-home"),
     volumes: $("#view-volumes"),
+    activities: $("#view-activities"),
+    activity: $("#view-activity"),
     settings: $("#view-settings"),
     admin: $("#view-admin"),
     history: $("#view-history"),
@@ -577,6 +579,15 @@
           if (!user) return failResume();
           renderSettings();
           return resumeSucceeded();
+        case "activities":
+          if (!user) return failResume();
+          renderActivities();
+          return resumeSucceeded();
+        case "activity":
+          // 具体活动不保存进度，恢复时回到小课堂大厅
+          if (!user) return failResume();
+          renderActivities();
+          return resumeSucceeded();
         case "result":
           if (!restoreResult(snapshot, user, { preview: true })) return failResume();
           // 还有可挑选的礼物没领，才算需要继续的进度页
@@ -659,6 +670,13 @@
   }
 
   function show(name) {
+    // 离开具体活动时卸载它并停止语音，避免后台继续播放或占用资源
+    if (name !== "activity" && activeActivity) {
+      if (typeof activeActivity.unmount === "function") activeActivity.unmount();
+      activeActivity = null;
+      views.activity.innerHTML = "";
+      Speaker.stop();
+    }
     Object.values(views).forEach((v) => v.classList.add("hidden"));
     views[name].classList.remove("hidden");
     if (name !== "writing") {
@@ -1121,6 +1139,151 @@
     });
   }
 
+  /* ---------- 趣味小课堂：小书桌入口缩略图 + 活动大厅 ---------- */
+  // 入口缩略图与礼物橱窗同尺寸：用 2×2 小格展示已登记的活动图标，不足留空
+  function renderActivityEntry() {
+    const el = $("#btn-activities");
+    if (!el) return;
+    const list = (window.ActivityRegistry ? ActivityRegistry.list() : []).slice(0, 4);
+    const cells = [];
+    for (let i = 0; i < 4; i++) {
+      const activity = list[i];
+      cells.push(
+        `<span class="act-cell${activity ? "" : " is-empty"}" aria-hidden="true">${
+          activity ? activity.icon || "" : ""
+        }</span>`
+      );
+    }
+    el.innerHTML = `<span class="act-grid" aria-hidden="true">${cells.join("")}</span>`;
+  }
+
+  // 活动大厅：大图标网格；具体活动由 activities/<id>/ 独立实现，后续按需加载
+  function renderActivities() {
+    const user = Storage.currentUser();
+    if (!user) {
+      renderHome();
+      return;
+    }
+    $("#activities-owner").textContent = `${user.name}的小课堂`;
+    const list = window.ActivityRegistry ? ActivityRegistry.list() : [];
+    const grid = $("#activities-grid");
+    grid.innerHTML = list
+      .map((activity) => {
+        const soon = !!activity.comingSoon;
+        const desc = activity.desc
+          ? `<span class="activity-desc">${activity.desc}</span>`
+          : "";
+        const badge = soon ? '<span class="activity-badge">即将上线</span>' : "";
+        return `<button type="button" class="activity-card${soon ? " is-soon" : ""}"
+          data-id="${activity.id}"${soon ? " disabled" : ""}
+          aria-label="${activity.name}${soon ? "（即将上线）" : ""}">
+          <span class="activity-icon" aria-hidden="true">${activity.icon || "🧩"}</span>
+          <span class="activity-name">${activity.name}</span>
+          ${desc}
+          ${badge}
+        </button>`;
+      })
+      .join("");
+    $("#activities-empty").classList.toggle("hidden", list.length > 0);
+    show("activities");
+    updateScrollFade(grid);
+  }
+
+  /* ---------- 具体活动：按需加载脚本/样式并挂载 ---------- */
+  // 活动目录约定：
+  //   activities/<id>/activity.js   → window.ActivityModules[id] = { mount(el), unmount() }
+  //   activities/<id>/activity.css  → 仅在进入该活动时加载
+  //   assets/audio/<id>/index.js    → 可选，活动自己的语音清单
+  // 大厅与入口属于“壳”，具体活动由这里统一按需加载，避免拖慢首页。
+  let activeActivity = null;
+  let activityLoading = "";
+  const activityScripts = new Map();
+
+  function loadActivityScript(src) {
+    if (activityScripts.has(src)) return activityScripts.get(src);
+    const promise = new Promise((resolve) => {
+      const el = document.createElement("script");
+      el.src = src;
+      el.onload = () => resolve(true);
+      el.onerror = () => resolve(false);
+      document.body.appendChild(el);
+    });
+    activityScripts.set(src, promise);
+    promise.then((ok) => {
+      if (!ok) activityScripts.delete(src); // 失败允许下次重试
+    });
+    return promise;
+  }
+
+  function loadActivityStyle(id) {
+    if (document.querySelector(`link[data-activity-style="${id}"]`)) {
+      return Promise.resolve(true);
+    }
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = `activities/${id}/activity.css?v=${window.APP_VERSION || ""}`;
+    link.dataset.activityStyle = id;
+    return new Promise((resolve) => {
+      link.onload = () => resolve(true);
+      link.onerror = () => resolve(false);
+      document.head.appendChild(link);
+    });
+  }
+
+  function closeActivity() {
+    if (activeActivity && typeof activeActivity.unmount === "function") {
+      activeActivity.unmount();
+    }
+    activeActivity = null;
+    activityLoading = "";
+    views.activity.innerHTML = "";
+    Speaker.stop();
+    renderActivities();
+  }
+
+  // 活动资源加载失败：给出提示与返回按钮，避免停在空白页
+  function showActivityError(text) {
+    views.activity.innerHTML = `<div class="activity-error">
+      <p class="activity-loading">${text}</p>
+      <button type="button" class="btn btn-ghost">返回小课堂</button>
+    </div>`;
+    views.activity.querySelector("button").addEventListener("click", () => {
+      activityLoading = "";
+      renderActivities();
+    });
+  }
+
+  function openActivity(id) {
+    const item = window.ActivityRegistry ? ActivityRegistry.get(id) : null;
+    if (!item || item.comingSoon || activityLoading) return;
+    activityLoading = id;
+    views.activity.innerHTML = '<p class="activity-loading">小课堂马上就来…</p>';
+    show("activity");
+    const ver = window.APP_VERSION || "";
+    Promise.all([
+      loadActivityStyle(id),
+      loadActivityScript(`assets/audio/${id}/index.js?v=${ver}`),
+      loadActivityScript(`activities/${id}/activity.js?v=${ver}`),
+    ]).then((results) => {
+      if (activityLoading !== id) return; // 加载期间已返回大厅
+      activityLoading = "";
+      const module = (window.ActivityModules || {})[id];
+      if (!results[2] || !module || typeof module.mount !== "function") {
+        showActivityError("小课堂暂时进不去，稍后再试试吧");
+        return;
+      }
+      views.activity.innerHTML = "";
+      activeActivity = module;
+      try {
+        module.mount(views.activity, { back: closeActivity });
+      } catch (e) {
+        console.error("小课堂加载失败", e);
+        activeActivity = null;
+        showActivityError("小课堂暂时进不去，稍后再试试吧");
+      }
+    });
+  }
+
   /* ---------- 选择学习内容：列出现有册 ---------- */
   function renderVolumes(user) {
     // 拼音 / 注解开关按小朋友保存，切换小朋友后要重新应用
@@ -1179,6 +1342,7 @@
         list.appendChild(divider);
       }
     });
+    renderActivityEntry();
     show("volumes");
     updateScrollFade($("#volume-list"));
   }
@@ -5156,6 +5320,18 @@
   $("#btn-writing-gift").addEventListener("click", () => {
     openGiftView("writing");
   });
+  // 小书桌左上角：进入趣味小课堂
+  $("#btn-activities").addEventListener("click", () => {
+    renderActivities();
+  });
+  $("#btn-activities-back").addEventListener("click", backToVolumes);
+  // 大厅卡片：非「即将上线」的活动按需加载并进入
+  $("#activities-grid").addEventListener("click", (e) => {
+    const card = e.target.closest(".activity-card");
+    if (!card || card.disabled) return;
+    openActivity(card.dataset.id);
+  });
+  bindScrollFx($("#activities-grid"));
   // 小书桌副标题右侧的礼物图标：进入礼物展柜，返回时回到小书桌
   $("#btn-volume-gift").addEventListener("click", () => {
     openGiftView("volumes");

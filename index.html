@@ -7,7 +7,7 @@
   <script>
     // 全局唯一版本号（同时用于缓存失效）：改动任何 css/js/音频后递增版本号，
     // 如 1.0.0 → 1.0.1，即可让全部缓存失效；首页右下角显示的也是这个版本
-    var CACHE_VERSION = "1.3.1";
+    var CACHE_VERSION = "1.3.17";
     window.APP_VERSION = CACHE_VERSION;
     // 资源缓存标记：应用设置里「清理资源缓存」后更换。音频、字体、笔顺、图片等
     // 下载型资源的 URL 都会带上它，点一次清理即可绕过浏览器里的旧副本。
@@ -29,6 +29,8 @@
     // 站点图标：SVG 矢量图，任意尺寸都清晰；想换图标只需替换根目录的 favicon.svg
     document.write('<link rel="icon" type="image/svg+xml" href="' + resourceUrl("favicon.svg?v=" + CACHE_VERSION) + '">');
     document.write('<link rel="stylesheet" href="css/style.css?v=' + CACHE_VERSION + '">');
+    // 趣味小课堂的入口与大厅壳，独立于主样式；各活动自己的样式仍按需加载
+    document.write('<link rel="stylesheet" href="activities/hub.css?v=' + CACHE_VERSION + '">');
     // 内置楷体不在首页加载：只在点小朋友名字时由 Speaker.preloadGlobal 与音频一并按需加载，
     // 避免首页下载 313KB 字体；地址带内容哈希，未改动不重复下载。
   </script>
@@ -206,7 +208,7 @@
     <h1 class="app-title" id="volumes-title">我的小书桌</h1>
     <!-- 副标题行：中间「认字｜写字」切换（替代原来的"想学哪一册?"），右侧礼物入口 -->
     <div class="volume-head">
-      <span aria-hidden="true"></span>
+      <button class="volume-activities" id="btn-activities" aria-label="趣味小课堂" title="趣味小课堂"></button>
       <span class="setting-switch volume-mode" id="volume-mode">
         <button type="button" class="setting-switch-btn" data-v="read">认字</button>
         <button type="button" class="setting-switch-btn" data-v="write">写字</button>
@@ -220,6 +222,18 @@
       <button class="btn btn-ghost" id="btn-history">练习记录</button>
     </div>
   </section>
+
+  <!-- 趣味小课堂：小书桌左上角入口进入，展示全部活动的大图标 -->
+  <section id="view-activities" class="view hidden">
+    <h1 class="app-title">趣味小课堂</h1>
+    <p class="activities-owner" id="activities-owner"></p>
+    <div class="activities-grid" id="activities-grid"></div>
+    <p class="activities-empty hidden" id="activities-empty">小课堂正在准备中，敬请期待</p>
+    <button class="btn btn-primary" id="btn-activities-back">返回</button>
+  </section>
+
+  <!-- 具体的趣味小课堂活动：从大厅卡片进入后按需加载 activities/<id>/，并挂载到这里 -->
+  <section id="view-activity" class="view activity-view hidden"></section>
 
   <!-- 某一册的汉字表（册目页每册右侧图标进入） -->
   <section id="view-volume-words" class="view hidden">
@@ -782,6 +796,7 @@
       "js/sound.js",
       "js/trace.js",
       "js/cloud.js",
+      "activities/registry.js",
       "js/app.js",
     ];
     __boot.setTotal(bootScripts.length);

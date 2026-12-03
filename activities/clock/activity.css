@@ -70,6 +70,31 @@
   height: var(--orb);
   transform: translate(-50%, 50%);
   opacity: 0;
+  /* 可点击（pointer-events 由 skyTick 按可见性切换），悬停时轻轻放大提示可以点 */
+  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+
+.clock-orb:hover {
+  transform: translate(-50%, 50%) scale(1.08);
+}
+
+/* 点一下太阳/月亮：先放大、再轻轻弹回 */
+.clock-orb.orb-poke {
+  animation: clock-orb-poke 0.55s ease;
+}
+
+@keyframes clock-orb-poke {
+  0%,
+  100% {
+    transform: translate(-50%, 50%) scale(1);
+  }
+  40% {
+    transform: translate(-50%, 50%) scale(1.28);
+  }
+  70% {
+    transform: translate(-50%, 50%) scale(0.94);
+  }
 }
 
 .clock-orb svg {
@@ -438,6 +463,7 @@
 }
 
 /* ---------- 读数与提示 ---------- */
+/* 读数牌是按钮：点一下立刻播报当前时间，悬停微微抬起、按下有按压反馈 */
 .clock-readout {
   flex: none;
   padding: 6px clamp(18px, 5vw, 34px);
@@ -445,10 +471,26 @@
   border-radius: 999px;
   background: rgba(255, 252, 243, 0.9);
   color: #7a5a2e;
+  font-family: inherit;
   font-size: calc(clamp(20px, 4.4vmin, 32px) * var(--fs));
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 4px 0 rgba(232, 200, 150, 0.9);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s, box-shadow 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.clock-readout:hover {
+  background: #fffdf6;
+  border-color: #ffc98a;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 rgba(232, 200, 150, 0.9);
+}
+
+.clock-readout:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(232, 200, 150, 0.9);
 }
 
 .clock-tip {
@@ -467,6 +509,7 @@
   .clock-cloud,
   .clock-stars i,
   .clock-orb svg,
+  .clock-orb.orb-poke,
   .sun-rays-spin,
   .sun-rays-pulse {
     animation: none;

@@ -215,6 +215,19 @@ const Speaker = {
     this.play([this.phraseFile("writeWelcome", name)]);
   },
 
+  // 进入认识时钟活动：播报「XXX，我们来认识时钟吧」；没有名字/语音未生成时用通用提示语
+  clockWelcomeFile(name) {
+    if (this.hasUserAudio(name)) {
+      const rel = `${this.userDir(name)}clockWelcome.mp3`;
+      if (window.ASSET_HASH && window.ASSET_HASH[rel]) return this.audioUrl(rel);
+    }
+    return this.audioUrl("phrases/clockWelcome.mp3");
+  },
+
+  playClockWelcome(name) {
+    this.play([this.clockWelcomeFile(name)]);
+  },
+
   // 整字一笔不差地临摹完成：表扬「XXX小朋友，写得真棒！」
   playWritingPraise(name) {
     this.play([this.phraseFile("writePraise", name)]);

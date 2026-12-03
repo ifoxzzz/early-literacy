@@ -1275,7 +1275,13 @@
       views.activity.innerHTML = "";
       activeActivity = module;
       try {
-        module.mount(views.activity, { back: closeActivity });
+        // 名字取当前小朋友（session.userName 只在开始/恢复答题后才赋值，
+        // 从选册页直接进活动时还是空的，会导致名字语音回退成通用提示语）
+        const user = Storage.currentUser();
+        module.mount(views.activity, {
+          back: closeActivity,
+          name: (user && user.name) || session.userName || "",
+        });
       } catch (e) {
         console.error("小课堂加载失败", e);
         activeActivity = null;

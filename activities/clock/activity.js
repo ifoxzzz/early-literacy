@@ -5,6 +5,9 @@
 //   - 进阶模式显示分针、秒针，分针/秒针都按“一格”拖动，秒针跨过 59→0 时分针进位；
 //   - 内部统一用 24 小时制，表盘按 12 小时展示，播报用“上午九点半”这种说法；
 //   - 拖动结束（松手）后播报当前时间，秒针不播报；
+//   - 读数牌可点击，点击立刻播报当前时间；
+//   - 太阳/月亮可点击：放大还原一下，并按当前时段说句话（greetXxx 音频）；
+//   - 进入活动时播报「XXX，我们来认识时钟吧」（clockWelcome，见 gen_name_audio.py）；
 //   - 背景天空随 24 小时连续变化：太阳 6 点升起、12 点最高、18 点落下，月亮相反。
 (function () {
   "use strict";
@@ -178,6 +181,9 @@
     else skyAnim.moonAlpha = alpha.moon;
     skyRefs.sun.style.opacity = skyAnim.sunAlpha;
     skyRefs.moon.style.opacity = skyAnim.moonAlpha;
+    // 只有挂在天上时可点击，落到地平线下后不再挡住下面的元素
+    skyRefs.sun.style.pointerEvents = skyAnim.sunAlpha > 0.05 ? "auto" : "none";
+    skyRefs.moon.style.pointerEvents = skyAnim.moonAlpha > 0.05 ? "auto" : "none";
 
     if (moving) {
       skyAnim.raf = requestAnimationFrame(skyTick);
@@ -411,6 +417,54 @@
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // 点击太阳/月亮的时段问候：键 -> 兜底文本（音频缺失时用系统语音读）
+  // 与 tools/scripts/gen_clock_audio.py 的 GREETINGS / greet_key 保持一致
+  const GREET_TEXT = {
+    greetDawn: "夜深了，做个好梦吧~",
+    greetSunrise: "天快亮啦，太阳公公马上就要起床咯~",
+    greetBreakfast: "该吃早饭了哟~",
+    greetMorning: "上午好！我们一起认识时钟吧~",
+    greetLunch: "该吃午饭啦，吃饱饱才有力气玩哟~",
+    greetNap: "午休时间，休息一会儿更精神哟~",
+    greetAfternoon: "下午好！太阳公公陪着你呢~",
+    greetDinner: "太阳下山啦，该吃晚饭咯~",
+    greetEvening: "晚风轻轻吹，星星眨眼睛哟~",
+    greetBedtime: "快上床睡觉吧，明天见哟~",
+  };
+
+  function greetKey(hour) {
+    if (hour === 23 || hour <= 4) return "greetDawn";
+    if (hour === 5) return "greetSunrise";
+    if (hour <= 8) return "greetBreakfast";
+    if (hour <= 11) return "greetMorning";
+    if (hour <= 13) return "greetLunch";
+    if (hour === 14) return "greetNap";
+    if (hour <= 17) return "greetAfternoon";
+    if (hour === 18) return "greetDinner";
+    if (hour <= 20) return "greetEvening";
+    return "greetBedtime";
+  }
+
+  function playGreeting() {
+    if (!root || typeof Speaker === "undefined") return;
+    const key = greetKey(parts(state.total).hour);
+    const url = clipUrl(key);
+    if (url) Speaker.play([url]);
+    else Speaker.speak(GREET_TEXT[key] || "");
+  }
+
+  // 点一下太阳/月亮：放大又还原，并按当前时间说句话
+  function pokeOrb(which) {
+    if (!skyRefs) return;
+    const el = which === "moon" ? skyRefs.moon : skyRefs.sun;
+    const alpha = which === "moon" ? skyAnim.moonAlpha : skyAnim.sunAlpha;
+    if (alpha <= 0.05) return; // 还没升起来（或已落下）时不响应
+    el.classList.remove("orb-poke");
+    void el.offsetWidth; // 强制回流，连续点击也能重新播放放大动画
+    el.classList.add("orb-poke");
+    playGreeting();
+  }
+
   function parts(total) {
     const value = ((total % 86400) + 86400) % 86400;
     return {
@@ -442,6 +496,10 @@
     if (audioPrimed || !audioSet.size) return;
     audioPrimed = true;
     const urls = [...audioSet].map(clipUrl).filter(Boolean);
+    // 进入问候语（名字专属或通用）也并入同一次预载
+    if (typeof Speaker !== "undefined" && typeof Speaker.clockWelcomeFile === "function") {
+      urls.push(Speaker.clockWelcomeFile(host.name || ""));
+    }
     if (urls.length) Resource.preload(urls);
   }
 
@@ -689,7 +747,7 @@
             <div class="clock-hand hand-second"><span class="hand-bar"></span></div>
             <span class="clock-pin"></span>
           </div>
-          <div class="clock-readout" aria-live="polite"></div>
+          <button type="button" class="clock-readout" aria-live="polite" aria-label="点击播报当前时间"></button>
         </main>
         <p class="clock-tip">拖动时针，看看现在是几点</p>
         <div class="clock-orbs" aria-hidden="true">
@@ -745,6 +803,11 @@
     root.querySelector(".clock-back").addEventListener("click", () => {
       if (host && typeof host.back === "function") host.back();
     });
+    // 点读数牌立刻播报当前时间
+    readout.addEventListener("click", announce);
+    // 点太阳/月亮：放大还原 + 时段问候
+    skyRefs.sun.addEventListener("click", () => pokeOrb("sun"));
+    skyRefs.moon.addEventListener("click", () => pokeOrb("moon"));
     root.querySelectorAll(".clock-mode button").forEach((btn) => {
       btn.addEventListener("click", () => setMode(btn.dataset.mode));
     });
@@ -764,6 +827,10 @@
     computeSkyGeometry();
     render();
     preloadAudio();
+    // 进入活动先打个招呼：「XXX，我们来认识时钟吧」（没有名字时用通用提示语）
+    if (typeof Speaker !== "undefined" && typeof Speaker.playClockWelcome === "function") {
+      Speaker.playClockWelcome(host.name || "");
+    }
   }
 
   function unmount() {

@@ -2,64 +2,116 @@
    各活动自己的样式放在 activities/<id>/activity.css，并统一加作用域前缀，
    不要写进这里，避免与识字、写字等现有页面的样式混在一起。 */
 
-/* ---------- 小书桌左上角入口：与右上角礼物橱窗同尺寸、同结构 ---------- */
-.volume-activities {
-  --act-size: 46px;
-  --act-gap: 2px;
-  --act-pad: 3px;
+/* ---------- 小书桌左上角入口：小风车，和右上角礼物橱窗刻意区分 ---------- */
+/* 外层只负责给上方的小气泡做定位锚点，尺寸与按钮一致 */
+.volume-activities-wrap {
+  position: relative;
   justify-self: start;
+  width: 46px;
+  height: 46px;
+}
+
+.volume-activities {
   display: block;
-  width: var(--act-size);
-  height: var(--act-size);
-  padding: var(--act-pad);
-  box-sizing: border-box;
-  border: 1.5px solid #a9d3c4;
-  border-radius: calc(var(--act-size) * 0.26);
-  background: linear-gradient(155deg, #fbfffd 0%, #e6f7ef 58%, #d2ecdf 100%);
-  box-shadow: 0 2px 0 #b6dccb, 0 4px 10px rgba(63, 140, 115, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: none;
+  background: none;
   cursor: pointer;
   font: inherit;
   -webkit-tap-highlight-color: transparent;
-  animation: activity-entry-breathe 3.6s ease-in-out infinite;
+  transition: transform 0.16s ease;
+}
+
+.volume-activities svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* 扇叶绕中心缓慢自转，转速比礼品呼吸更慢，避免抢注意力 */
+.volume-activities .blades {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: activity-pinwheel-spin 9s linear infinite;
+}
+
+@keyframes activity-pinwheel-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .volume-activities:active {
-  transform: scale(0.94);
+  transform: scale(0.92);
 }
 
-@keyframes activity-entry-breathe {
-  0%,
+/* 入口上方的小气泡：每次进入小书桌时冒出来提示一次「趣味小课堂」，
+   节奏与首页「关于我」气泡一致（升起 → 停留 → 收回），平时不可点、不挡操作 */
+.volume-activities-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  padding: 2px 9px;
+  border: 1px solid #ecdcbf;
+  border-radius: 999px;
+  background: #fffdf5;
+  color: #8a7a63;
+  font-family: inherit;
+  font-size: calc(clamp(11px, 2.4vmin, 13px) * var(--fs));
+  line-height: 1.5;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(160, 120, 60, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transform: translate(-50%, 8px) scale(0.7);
+  transform-origin: 50% 120%;
+}
+
+/* 气泡下方的小尖角，指向风车 */
+.volume-activities-hint::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  background: #fffdf5;
+  border-right: 1px solid #ecdcbf;
+  border-bottom: 1px solid #ecdcbf;
+  border-radius: 0 0 2px 0;
+  transform: rotate(45deg);
+}
+
+/* 动画本身负责显隐；只有真正可见的时段由 JS 加 .is-live 打开点击，
+   避免透明的延迟/淡出阶段留下隐形热区 */
+.volume-activities-hint.is-on {
+  animation: activities-hint-rise 5.2s ease-in-out 0.3s forwards;
+}
+
+.volume-activities-hint.is-live {
+  pointer-events: auto;
+}
+
+@keyframes activities-hint-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.7);
+  }
+  10%,
+  72% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  88%,
   100% {
-    scale: 1;
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.8);
   }
-  50% {
-    scale: 1.045;
-  }
-}
-
-.volume-activities .act-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-  gap: var(--act-gap);
-  width: 100%;
-  height: 100%;
-}
-
-.volume-activities .act-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: 22%;
-  background: rgba(255, 255, 255, 0.74);
-  font-size: calc(var(--act-size) * 0.3);
-  line-height: 1;
-}
-
-.volume-activities .act-cell.is-empty {
-  background: rgba(255, 255, 255, 0.28);
 }
 
 /* ---------- 活动大厅 ---------- */
@@ -202,7 +254,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .volume-activities {
+  .volume-activities .blades {
     animation: none;
   }
 

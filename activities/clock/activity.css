@@ -251,17 +251,129 @@
   flex: none;
   width: 100%;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: calc(10px + env(safe-area-inset-top)) clamp(12px, 3.5vw, 24px) 0;
 }
 
-.clock-topbar-left {
+/* 顶栏分两行：第一行返回 + 难度；第二行宝石计数（练习）+ 礼物缩略图（学习/练习都显示） */
+.clock-topbar-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  min-width: 0;
+  width: 100%;
+}
+
+/* 第二行常驻：学习模式只显示右侧礼物缩略图，宝石计数仅练习模式出现 */
+.clock-topbar-rewards {
+  display: flex;
+}
+
+/* 练习奖励：宝石计数 / 礼物缩略图。
+   注意：类名不要用 .clock-stars，那是天空背景的星场容器。 */
+.clock-rewards {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  min-width: 26px;
+  min-height: 24px;
+  font-size: clamp(16px, 4vmin, 24px);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.clock-stage.is-practice .clock-rewards {
+  display: flex;
+}
+
+.clock-reward {
+  display: inline-block;
+  line-height: 1;
+}
+
+.clock-reward.is-new {
+  animation: clock-reward-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes clock-reward-pop {
+  0% { transform: scale(0.2); }
+  60% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+.clock-gift {
+  display: block;
+  margin-left: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  font-family: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+/* 缩略图按钮内部仍由 .gift-mini-shelf 负责视觉；这里补回被按钮默认样式覆盖的边框与底色 */
+.clock-gift.gift-mini-shelf {
+  padding: var(--gms-pad);
+  border: 1.5px solid #e6c68f;
+  background: linear-gradient(155deg, #fffdf6 0%, #f9ecd2 58%, #f3dfb8 100%);
+}
+
+.clock-gift:active {
+  transform: scale(0.94);
+}
+
+/* 礼物飞入缩略图时的接收反馈（覆盖呼吸动画，结束后自然恢复） */
+.clock-gift.is-receiving {
+  animation: clock-gift-receive 0.5s ease;
+}
+
+@keyframes clock-gift-receive {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+/* 飞向左上角宝石位的图标：沿用答题页 starFly，仅把尺寸调小一点 */
+.clock-reward-fly.star-pop {
+  font-size: clamp(34px, 8vmin, 52px);
+}
+
+/* 礼物下落 + 气球接住 + 飞向橱窗的浮层 */
+.clock-gift-flight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.clock-gift-emoji,
+.clock-gift-balloon {
+  position: absolute;
+  left: 0;
+  display: block;
+  line-height: 1;
+  user-select: none;
+  filter: drop-shadow(0 3px 3px rgba(93, 64, 40, 0.22));
+}
+
+.clock-gift-emoji {
+  top: 0;
+  transform: translate(-50%, -50%);
+  font-size: clamp(34px, 8vmin, 44px);
+}
+
+.clock-gift-balloon {
+  top: -40px;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0);
+  transform-origin: 50% 80%;
+  font-size: clamp(46px, 11vmin, 60px);
+  will-change: transform, opacity;
 }
 
 .clock-back,
@@ -308,6 +420,41 @@
   background: #63b7a3;
   color: #fff;
   box-shadow: 0 2px 0 #3f8c7a;
+}
+
+/* 读数牌下方「学习|练习」胶囊：结构与「入门|进阶|高手」一致，选中用暖橙色区分 */
+.clock-learn {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 2px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.88);
+  box-shadow: 0 2px 0 rgba(232, 200, 150, 0.7);
+}
+
+.clock-learn button {
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  border: none;
+  border-radius: 999px;
+  padding: 4px 16px;
+  background: transparent;
+  color: #8a6a3e;
+  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
+  transition: background 0.2s, color 0.2s;
+}
+
+.clock-learn button.active {
+  background: #f2a541;
+  color: #fff;
+  box-shadow: 0 2px 0 #d18a2e;
+}
+
+/* 未选中的一侧悬停时给一点暖色，提示可点 */
+.clock-learn button:hover:not(.active) {
+  background: rgba(242, 165, 65, 0.16);
 }
 
 /* ---------- 表盘 ---------- */
@@ -462,6 +609,13 @@
   opacity: 0;
 }
 
+/* 拖时针时先隐藏分针/秒针：时针划一格就是 30 分钟，它们会被带着飞速转很多圈，
+   观感很乱；松手后再淡入（.is-dragging 同时移除，恢复 opacity 过渡） */
+.clock-stage.is-hour-drag .hand-minute,
+.clock-stage.is-hour-drag .hand-second {
+  opacity: 0;
+}
+
 /* ---------- 读数与提示 ---------- */
 /* 读数牌是按钮：点一下立刻播报当前时间，悬停微微抬起、按下有按压反馈 */
 .clock-readout {
@@ -493,6 +647,14 @@
   box-shadow: 0 1px 0 rgba(232, 200, 150, 0.9);
 }
 
+/* 练习答对：读数牌切换成清新绿色，配合成功音效 */
+.clock-readout.is-correct {
+  background: #e8f7ef;
+  border-color: #63b7a3;
+  color: #2f8f78;
+  box-shadow: 0 4px 0 rgba(99, 183, 163, 0.5);
+}
+
 .clock-tip {
   position: relative;
   z-index: 14;
@@ -505,14 +667,24 @@
   font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
 }
 
+/* ---------- 视口太小时楼宇渐隐隐藏，云朵/星星留在天空 ---------- */
+.clock-scene {
+  transition: opacity 0.35s ease;
+}
+.clock-stage.clock-low-viewport .clock-scene {
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .clock-cloud,
   .clock-stars i,
   .clock-orb svg,
   .clock-orb.orb-poke,
+  .clock-scene,
   .sun-rays-spin,
   .sun-rays-pulse {
     animation: none;
+    transition: none;
   }
 
   .clock-hand,

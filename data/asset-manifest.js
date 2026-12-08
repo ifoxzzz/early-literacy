@@ -2743,6 +2743,7 @@ window.ASSET_HASH = {
   "note/%E9%BE%9F_gui1.mp3": "39ed348b91",
   "phrases/cheer.mp3": "6ee7264c51",
   "phrases/chose.mp3": "f1792b71e8",
+  "phrases/clockAdjust.mp3": "5d756d6d26",
   "phrases/clockWelcome.mp3": "d014ee1ae9",
   "phrases/done.mp3": "aae5b7d4bf",
   "phrases/find.mp3": "4923d3799a",

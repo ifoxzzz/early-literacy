@@ -8,7 +8,9 @@
 //   - 读数牌可点击，点击立刻播报当前时间；
 //   - 太阳/月亮可点击：放大还原一下，并按当前时段说句话（greetXxx 音频）；
 //   - 进入活动时播报「XXX，我们来认识时钟吧」（clockWelcome，见 gen_name_audio.py）；
-//   - 背景天空随 24 小时连续变化：太阳 6 点升起、12 点最高、18 点落下，月亮相反。
+//   - 背景天空随 24 小时连续变化：太阳 6 点升起、12 点最高、18 点落下，月亮相反；
+//   - 读数牌下方有「学习|练习」胶囊：学习模式即上面的自由拨表；练习模式进入即出题，
+//     先播「请将时钟调整到：」再播目标时间，拨对（松手判定）后自动进入下一轮，集满 5 颗💎停在「我还想玩」。
 (function () {
   "use strict";
 
@@ -213,8 +215,26 @@
   }
 
   function onResize() {
+    checkViewport();
     computeSkyGeometry();
     render();
+  }
+
+  // 视口/容器高度不够时隐藏楼宇/云朵/星星，避免被读数牌/提示牌挤出
+  // 条件：容器高度 < 表盘 + 顶栏 + gap + 读数牌 + tip + scene 期望露出的高度
+  // 不直接用 window.innerHeight，因为 activity 可能被放进更矮的容器里
+  const SCENE_MIN_HEIGHT = 80; // scene 希望露出的最小高度，低于此值就隐藏
+  function checkViewport() {
+    if (!root || !dial) return;
+    const h = root.clientHeight;
+    const dialH = dial.offsetHeight;
+    // 顶栏 + 读数牌 + 学习/练习胶囊 + tip + gap 的大致高度（不用精确算，给个够大的安全值）
+    const overhead = 230;
+    if (h - dialH - overhead < SCENE_MIN_HEIGHT) {
+      root.classList.add("clock-low-viewport");
+    } else {
+      root.classList.remove("clock-low-viewport");
+    }
   }
 
   // 太阳光芒：12 个宽底三角形交替长短，外层负责旋转，内层负责一伸一缩
@@ -383,7 +403,15 @@
     </svg>`;
 
   // 默认上午 7:00；每次进入活动都从这里开始
-  const state = { total: 7 * 3600, mode: "basic" };
+  // phase：learn 自由拨表 / practice 练习；practice：idle 待开始 / asking 等作答 / done 答对
+  // target：练习目标总秒数（null 表示还没有目标）
+  const state = {
+    total: 7 * 3600,
+    mode: "basic",
+    phase: "learn",
+    practice: "asking",
+    target: null,
+  };
 
   let root = null;
   let host = null;
@@ -395,9 +423,20 @@
   let stage = null;
   let dial = null;
   let readout = null;
+  let learnEl = null;
   let tip = null;
   let skyRefs = null;
   let handEls = null;
+  let starsEl = null;
+  let giftBtnEl = null;
+
+  // 练习奖励：每答对一颗星飞到左上角，集满 5 颗触发礼物下落动画
+  let practiceStars = 0;
+  let lastPointer = null; // 最近一次指针位置，星星从作答处飞出
+  let fxGen = 0; // 离开练习/卸载后作废进行中的星星与礼物动画
+  let giftFlight = null;
+  let nextRoundTimer = 0; // 答对后自动出下一题的延时
+  let entryActivated = false; // 恢复预览时是否已由用户点击「欢迎回来」激活语音
   const skyGeom = { peak: 86 };
   // 太阳/月亮沿弧线缓动的显示进度（0~1），与真实时间解耦，保证轨迹始终贴合抛物线
   let sceneWindows = [];
@@ -500,18 +539,28 @@
     if (typeof Speaker !== "undefined" && typeof Speaker.clockWelcomeFile === "function") {
       urls.push(Speaker.clockWelcomeFile(host.name || ""));
     }
+    // 恢复时点「欢迎回来」要播的话，也一并预载
+    if (typeof Speaker !== "undefined" && typeof Speaker.welcomeBackFile === "function") {
+      urls.push(Speaker.welcomeBackFile(host.name || ""));
+    }
+    // 练习出题前的「请将时钟调整到：」也预载，保证第一轮不等待网络
+    if (typeof Speaker !== "undefined" && typeof Speaker.audioUrl === "function") {
+      urls.push(Speaker.audioUrl("phrases/clockAdjust.mp3"));
+    }
     if (urls.length) Resource.preload(urls);
   }
 
-  function announce() {
+  // withPrefix=true 时先播「请将时钟调整到：」再播时间（练习出题用）
+  function announce(total, withPrefix) {
     if (!root || typeof Speaker === "undefined") return;
-    const p = parts(state.total);
+    const p = parts(total == null ? state.total : total);
+    const prefix = withPrefix ? [Speaker.audioUrl("phrases/clockAdjust.mp3")] : [];
     const showSecond = state.mode === "expert" && p.second > 0;
     // 整点/半点优先用整句，避免“点”和“整/半”之间停顿过长
     if (!showSecond && (p.minute === 0 || p.minute === 30)) {
       const whole = clipUrl(`hm${pad2(p.hour)}_${pad2(p.minute)}`);
       if (whole) {
-        Speaker.play([whole]);
+        Speaker.play(prefix.concat(whole));
         return;
       }
     }
@@ -527,10 +576,10 @@
     }
     const urls = keys.map(clipUrl);
     if (urls.every(Boolean)) {
-      Speaker.play(urls);
+      Speaker.play(prefix.concat(urls));
       return;
     }
-    Speaker.speak(readoutText(p));
+    Speaker.speak((withPrefix ? "请将时钟调整到：" : "") + readoutText(p));
   }
 
   function scheduleAnnounce(delay) {
@@ -539,6 +588,373 @@
       announceTimer = 0;
       announce();
     }, delay == null ? 220 : delay);
+  }
+
+  // ---------- 学习 / 练习 ----------
+  // 匹配键：内部是 24 小时制，按完整小时比较（上午/下午必须一致）。
+  // 表盘只有 12 格，时针多转一圈就跨到另一半天的相同时刻，孩子靠天空白天/黑夜区分。
+  // 同时按难度取整到可比对的刻度。
+  function matchKey(total) {
+    const p = parts(total);
+    let minute = p.minute;
+    let second = 0;
+    if (state.mode === "basic") minute = p.minute < 30 ? 0 : 30;
+    else if (state.mode === "expert") second = p.second;
+    return p.hour * 3600 + minute * 60 + second;
+  }
+
+  // 练习目标：按当前难度随机，入门只出整点/半点
+  function randomTarget() {
+    const hour = Math.floor(Math.random() * 24);
+    let minute = 0;
+    let second = 0;
+    if (state.mode === "basic") minute = Math.random() < 0.5 ? 0 : 30;
+    else {
+      minute = Math.floor(Math.random() * 60);
+      if (state.mode === "expert") second = Math.floor(Math.random() * 60);
+    }
+    return hour * 3600 + minute * 60 + second;
+  }
+
+  function updateTip() {
+    if (!tip) return;
+    if (state.phase === "practice") {
+      tip.textContent =
+        state.practice === "paused"
+          ? "已经得到 5 颗💎啦，还想玩就点上面的按钮"
+          : state.practice === "done"
+          ? "哇，拨对啦！真棒！"
+          : "把时钟拨到上面显示的时间吧";
+      return;
+    }
+    tip.textContent =
+      state.mode === "basic"
+        ? "拖动时针，看看现在是几点"
+        : state.mode === "advanced"
+        ? "拖动时针或分针，分针走一格是一分钟"
+        : "三根针都能拖，秒针走一格是一秒钟";
+  }
+
+  // 练习态：出题/作答中显示目标时间，集满 5 颗后显示「我还想玩」
+  function readoutLabel() {
+    if (state.phase === "practice") {
+      if (state.practice === "paused") return "我还想玩";
+      if (state.target != null) return readoutText(parts(state.target));
+      return "请准备…";
+    }
+    return readoutText(parts(state.total));
+  }
+
+  function startPractice() {
+    if (state.phase !== "practice") return;
+    clearTimeout(nextRoundTimer);
+    nextRoundTimer = 0;
+    let target = randomTarget();
+    let guard = 0;
+    // 避免一开始就和表盘当前时间重合，那样会瞬间“答对”
+    while (matchKey(target) === matchKey(state.total) && guard++ < 20) {
+      target = randomTarget();
+    }
+    state.target = target; // 保留 24 小时制原值，读数/播报需要区分上午下午
+    state.practice = "asking";
+    updateTip();
+    render();
+    announce(state.target, true); // 前置「请将时钟调整到：」+ 时间
+  }
+
+  // 拨到目标时间就播放成功音效（Web Audio 合成的 do-mi-sol）；下一题在星星飞到位后自动开始
+  function checkPractice() {
+    if (
+      state.phase !== "practice" ||
+      state.practice !== "asking" ||
+      state.target == null
+    ) {
+      return;
+    }
+    if (matchKey(state.total) !== matchKey(state.target)) return;
+    state.practice = "done";
+    // 对齐到目标的 24 小时制时间：指针位置不变，但天空/时段词与目标一致
+    state.total = state.target;
+    // 结束当前拖动，避免手指继续移动时又从旧基准重算导致指针回跳
+    drag = null;
+    if (dial) dial.classList.remove("is-dragging");
+    if (typeof Sound !== "undefined") Sound.play("correct");
+    updateTip();
+    render();
+    // 从作答处飞出一颗星星到左上角（抵达后计数 +1，并决定自动出下一题还是停在「我还想玩」）
+    flyRewardStar(lastPointer);
+  }
+
+  function onReadoutClick() {
+    if (state.phase === "learn") {
+      announce();
+      return;
+    }
+    if (state.practice === "asking" && state.target != null) {
+      announce(state.target, true); // 重新播放「请将时钟调整到：」+ 目标时间
+    } else if (state.practice === "paused") {
+      startPractice(); // 「我还想玩」：开始下一轮
+    }
+  }
+
+  function setPhase(phase) {
+    if (phase !== "learn" && phase !== "practice") return;
+    if (state.phase === phase) return;
+    state.phase = phase;
+    // 记住当前小朋友选的是学习还是练习
+    if (typeof Storage !== "undefined" && typeof Storage.setClockPhase === "function") {
+      Storage.setClockPhase(phase);
+    }
+    clearTimeout(nextRoundTimer);
+    nextRoundTimer = 0;
+    learnEl.querySelectorAll("button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.phase === phase);
+    });
+    stage.classList.toggle("is-practice", phase === "practice");
+    // 切换学习/练习时停掉进行中的动画；已得宝石保留，便于恢复后接着计数
+    cancelRewardFx();
+    state.target = null;
+    renderPracticeStars();
+    if (phase === "practice") {
+      refreshGiftShelf();
+      startPractice(); // 进入练习立即出第一题并播报
+    } else {
+      state.practice = "asking";
+      updateTip();
+      render();
+    }
+  }
+
+  /* ---------- 练习奖励：星星 -> 集满 5 颗 -> 礼物下落 + 气球接住 + 飞入橱窗 ---------- */
+  function renderPracticeStars() {
+    if (!starsEl) return;
+    starsEl.innerHTML = "";
+    for (let i = 0; i < practiceStars; i++) {
+      const s = document.createElement("span");
+      s.className = "clock-reward";
+      s.textContent = "💎";
+      starsEl.appendChild(s);
+    }
+  }
+
+  function refreshGiftShelf() {
+    if (!giftBtnEl) return;
+    if (window.GiftMiniShelf) window.GiftMiniShelf.render(giftBtnEl);
+  }
+
+  // 点击缩略图：交给宿主打开礼物展柜（返回时保留时钟进度）
+  function openGiftShelf() {
+    if (typeof Speaker !== "undefined") Speaker.stop(); // 别让正在播的时间念白盖住展柜
+    if (host && typeof host.openGifts === "function") host.openGifts();
+  }
+
+  function cancelRewardFx() {
+    fxGen += 1;
+    clearTimeout(nextRoundTimer);
+    nextRoundTimer = 0;
+    document.querySelectorAll(".clock-reward-fly, .clock-gift-flight").forEach((el) => el.remove());
+    if (giftFlight) {
+      giftFlight.animations.forEach((a) => a.cancel());
+      giftFlight.el.remove();
+      giftFlight = null;
+    }
+  }
+
+  // 从作答处飞出一颗星星到左上角，抵达后才把星星计数加一（与答题页同款 starFly）
+  function flyRewardStar(origin) {
+    if (!starsEl) {
+      addRewardStar();
+      return;
+    }
+    const rect = starsEl.getBoundingClientRect();
+    const toX = rect.left + rect.width / 2;
+    const toY = rect.top + rect.height / 2;
+    const fromX = origin ? origin.x : toX;
+    const fromY = origin ? origin.y : toY;
+    const star = document.createElement("div");
+    star.className = "star-pop star-fly clock-reward-fly";
+    star.textContent = "💎";
+    star.style.left = `${fromX - 32}px`;
+    star.style.top = `${fromY - 32}px`;
+    star.style.setProperty("--dx", `${toX - fromX}px`);
+    star.style.setProperty("--dy", `${toY - fromY}px`);
+    document.body.appendChild(star);
+    const gen = fxGen;
+    let done = false;
+    const arrive = () => {
+      if (done) return;
+      done = true;
+      star.remove();
+      if (gen === fxGen && state.phase === "practice") addRewardStar();
+    };
+    star.addEventListener("animationend", arrive);
+    setTimeout(arrive, 1600); // 兜底：动画事件未触发时也能计数
+  }
+
+  // 把已得宝石数写回存储，退出/恢复后可以接着计数
+  function persistPracticeStars() {
+    if (typeof Storage !== "undefined" && typeof Storage.setClockStars === "function") {
+      Storage.setClockStars(practiceStars);
+    }
+  }
+
+  function addRewardStar() {
+    practiceStars = Math.min(5, practiceStars + 1);
+    persistPracticeStars();
+    renderPracticeStars();
+    const last = starsEl && starsEl.lastElementChild;
+    if (last) last.classList.add("is-new");
+    if (practiceStars >= 5) {
+      // 集满 5 颗：停在「我还想玩」，等用户主动开始下一轮，同时播放集星+礼物动画
+      state.practice = "paused";
+      updateTip();
+      render();
+      setTimeout(collectRewardStars, 420);
+    } else {
+      // 未满 5 颗：等星星飞到位后自动出下一题
+      nextRoundTimer = setTimeout(startPractice, 700);
+    }
+  }
+
+  // 5 颗星星聚拢到中心缩小消失，然后从消失处放飞礼物
+  async function collectRewardStars() {
+    if (state.phase !== "practice" || practiceStars < 5 || !starsEl) return;
+    const gen = fxGen;
+    const rect = starsEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const items = Array.from(starsEl.children);
+    const animations = items.map((el) => {
+      const r = el.getBoundingClientRect();
+      const dx = cx - (r.left + r.width / 2);
+      const dy = cy - (r.top + r.height / 2);
+      return el.animate(
+        [
+          { transform: "translate(0,0) scale(1)", opacity: 1 },
+          { transform: `translate(${dx}px, ${dy}px) scale(0.2)`, opacity: 0 },
+        ],
+        { duration: 380, easing: "cubic-bezier(0.4, 0, 0.6, 1)", fill: "forwards" }
+      );
+    });
+    try {
+      await Promise.all(animations.map((a) => a.finished.catch(() => {})));
+    } catch (e) {
+      /* 动画被取消时忽略 */
+    }
+    if (gen !== fxGen) return;
+    practiceStars = 0;
+    persistPracticeStars();
+    renderPracticeStars();
+    playGiftFlight(cx, cy);
+  }
+
+  // 🎁 从星星消失处冒出 -> 落到半空 -> 🎈 接住 -> 一起飞向右上角礼物缩略图
+  async function playGiftFlight(startX, startY) {
+    if (giftFlight || !giftBtnEl) return;
+    const el = document.createElement("div");
+    el.className = "clock-gift-flight";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML =
+      '<span class="clock-gift-balloon">🎈</span><span class="clock-gift-emoji">🎁</span>';
+    document.body.appendChild(el);
+    const balloon = el.querySelector(".clock-gift-balloon");
+    const flight = { el, animations: [] };
+    giftFlight = flight;
+    const gen = fxGen;
+    const pose = (p, s = 1, r = 0) =>
+      `translate(${p.x}px, ${p.y}px) scale(${s}) rotate(${r}deg)`;
+    const animate = (target, keyframes, options) => {
+      const a = target.animate(keyframes, { fill: "forwards", ...options });
+      flight.animations.push(a);
+      return a.finished;
+    };
+    const start = { x: startX, y: startY };
+    const caught = {
+      x: Math.min(window.innerWidth - 40, startX + Math.min(120, window.innerWidth * 0.26)),
+      y: window.innerHeight * 0.52,
+    };
+    const active = () => gen === fxGen && giftFlight === flight;
+    try {
+      // 1) 冒出并自由下落
+      await animate(
+        el,
+        [
+          { transform: pose(start, 0.4, 0), opacity: 0 },
+          {
+            transform: pose({ x: start.x, y: start.y + 10 }, 1, -6),
+            opacity: 1,
+            offset: 0.18,
+          },
+          { transform: pose(caught, 1, 5), opacity: 1 },
+        ],
+        { duration: 760, easing: "cubic-bezier(0.45, 0.05, 0.8, 0.5)" }
+      );
+      if (!active()) return;
+      // 2) 气球打开，礼物先向下顿一下再被接住
+      await Promise.all([
+        animate(
+          el,
+          [
+            { transform: pose(caught, 1, 5), opacity: 1 },
+            { transform: pose({ x: caught.x, y: caught.y + 12 }, 1.04, 2), opacity: 1, offset: 0.5 },
+            { transform: pose(caught, 1, 0), opacity: 1 },
+          ],
+          { duration: 300, easing: "ease-out" }
+        ),
+        animate(
+          balloon,
+          [
+            { transform: "translate(-50%, -50%) scale(0)", opacity: 0 },
+            { transform: "translate(-50%, -50%) scale(1.15)", opacity: 1, offset: 0.7 },
+            { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+          ],
+          { duration: 300, easing: "ease-out" }
+        ),
+      ]);
+      if (!active()) return;
+      // 3) 顺着气球上飘一下，再飞向右上角缩略图并缩小消失
+      const tr = giftBtnEl.getBoundingClientRect();
+      const target = { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 };
+      const drift = { x: Math.min(window.innerWidth - 40, caught.x + 18), y: caught.y - 42 };
+      const middle = { x: (drift.x + target.x) / 2, y: (drift.y + target.y) / 2 - 16 };
+      await animate(
+        el,
+        [
+          { transform: pose(caught, 1, 0), opacity: 1 },
+          { transform: pose(drift, 1.02, 4), opacity: 1, offset: 0.28 },
+          { transform: pose(middle, 0.7, -2), opacity: 1, offset: 0.68 },
+          { transform: pose(target, 0.3, 0), opacity: 0 },
+        ],
+        { duration: 1150, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }
+      );
+      if (!active()) return;
+      receiveGift();
+    } catch (e) {
+      /* 取消时 finished Promise 会 reject，由 finally 清理 */
+    } finally {
+      el.remove();
+      if (giftFlight === flight) giftFlight = null;
+    }
+  }
+
+  // 礼物飞入橱窗：登记一件神秘礼物、刷新缩略图并播报
+  function receiveGift() {
+    try {
+      const giftName = (host && host.mysteryGiftName) || "神秘礼物";
+      if (typeof Storage !== "undefined" && Storage.addGifts) Storage.addGifts([giftName]);
+    } catch (e) {
+      /* 忽略存储异常，动画照常结束 */
+    }
+    refreshGiftShelf();
+    if (giftBtnEl) {
+      giftBtnEl.classList.remove("is-receiving");
+      void giftBtnEl.offsetWidth;
+      giftBtnEl.classList.add("is-receiving");
+      setTimeout(() => giftBtnEl && giftBtnEl.classList.remove("is-receiving"), 520);
+    }
+    if (typeof Speaker !== "undefined" && Speaker.playMysteryGiftFly) {
+      Speaker.playMysteryGiftFly();
+    }
   }
 
   function updateSky(t) {
@@ -577,8 +993,13 @@
     handEls.hour.style.setProperty("--rot", a.hour + "deg");
     handEls.minute.style.setProperty("--rot", a.minute + "deg");
     handEls.second.style.setProperty("--rot", a.second + "deg");
-    readout.textContent = readoutText(p);
+    readout.textContent = readoutLabel();
+    readout.classList.toggle(
+      "is-correct",
+      state.phase === "practice" && state.practice === "done"
+    );
     updateSky(p.hour + p.minute / 60 + p.second / 3600);
+    // 判定不放在这里：拖动过程中扫过目标刻度会误判（枚举作弊），改到松手后判断
   }
 
   function snapHalfHour(total) {
@@ -590,18 +1011,23 @@
     if (mode !== "basic" && mode !== "advanced" && mode !== "expert") return;
     if (state.mode === mode) return;
     state.mode = mode;
+    // 记住当前小朋友选的难度
+    if (typeof Storage !== "undefined" && typeof Storage.setClockMode === "function") {
+      Storage.setClockMode(mode);
+    }
     // 从其他模式切回入门时，时间吸附到最近的整点/半点
     if (mode === "basic") state.total = snapHalfHour(state.total);
     stage.dataset.mode = mode;
     root.querySelectorAll(".clock-mode button").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.mode === mode);
     });
-    tip.textContent =
-      mode === "basic"
-        ? "拖动时针，看看现在是几点"
-        : mode === "advanced"
-        ? "拖动时针或分针，分针走一格是一分钟"
-        : "三根针都能拖，秒针走一格是一秒钟";
+    // 练习中换难度：直接按新刻度出一题（已得宝石保留；先作废旧题未落地的飞星/动画）
+    if (state.phase === "practice") {
+      cancelRewardFx();
+      startPractice();
+      return;
+    }
+    updateTip();
     render();
     scheduleAnnounce(320);
   }
@@ -667,12 +1093,17 @@
 
   function onPointerDown(e) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    // 练习的过渡/等待状态不接受拖动，避免和自动出题抢状态
+    if (state.phase === "practice" && state.practice !== "asking") return;
+    lastPointer = { x: e.clientX, y: e.clientY };
     const info = pointerInfo(e);
     const hand = pickHand(info);
     if (!hand) return;
     e.preventDefault();
     drag = { hand, last: info.angle, accum: 0, base: state.total };
     dial.classList.add("is-dragging");
+    // 拖时针会把分针/秒针带着飞速旋转，先隐藏它们，松手后再淡入
+    if (hand === "hour" && stage) stage.classList.add("is-hour-drag");
     try {
       dial.setPointerCapture(e.pointerId);
     } catch (err) {}
@@ -681,6 +1112,7 @@
   function onPointerMove(e) {
     if (!drag) return;
     e.preventDefault();
+    lastPointer = { x: e.clientX, y: e.clientY };
     const angle = pointerInfo(e).angle;
     let delta = angle - drag.last;
     if (delta > 180) delta -= 360;
@@ -694,19 +1126,51 @@
     if (!drag) return;
     const hand = drag.hand;
     drag = null;
+    if (stage) stage.classList.remove("is-hour-drag");
     dial.classList.remove("is-dragging");
     try {
       dial.releasePointerCapture(e.pointerId);
     } catch (err) {}
-    // 秒针只在显示它的“高手”模式里播报
-    if (hand !== "second" || state.mode === "expert") scheduleAnnounce();
+    if (e && typeof e.clientX === "number") {
+      lastPointer = { x: e.clientX, y: e.clientY };
+    }
+    // 秒针只在显示它的“高手”模式里播报；练习模式下不朗读，交给成功音效反馈
+    if (state.phase === "learn" && (hand !== "second" || state.mode === "expert")) {
+      scheduleAnnounce();
+    }
+    // 松手才判定：只有最终停下的时间等于目标才算答对，避免转一圈扫过目标就自动通过
+    else if (state.phase === "practice") {
+      checkPractice();
+    }
   }
 
   // ---------- 挂载 / 卸载 ----------
   function mount(container, hostApi) {
     host = hostApi || {};
     state.total = 7 * 3600;
-    state.mode = "basic";
+    // 恢复当前小朋友上次的「学习/练习」状态与难度（按用户分别存储）
+    state.mode =
+      typeof Storage !== "undefined" && typeof Storage.clockMode === "function"
+        ? Storage.clockMode()
+        : "basic";
+    state.phase =
+      typeof Storage !== "undefined" && typeof Storage.clockPhase === "function"
+        ? Storage.clockPhase()
+        : "learn";
+    // 恢复上次练习已得的宝石（按小朋友存储）
+    practiceStars =
+      typeof Storage !== "undefined" && typeof Storage.clockStars === "function"
+        ? Storage.clockStars()
+        : 0;
+    // 上次正好集满 5 颗：恢复后先停在「我还想玩」，避免又多送一次礼物
+    state.practice = practiceStars >= 5 ? "paused" : "asking";
+    state.target = null;
+    lastPointer = null;
+    fxGen += 1;
+    giftFlight = null;
+    clearTimeout(nextRoundTimer);
+    nextRoundTimer = 0;
+    entryActivated = false;
     audioSet = new Set(window.CLOCK_AUDIO || []);
 
     const stars = [];
@@ -730,13 +1194,17 @@
           <div class="clock-cloud cloud-c"></div>
         </div>
         <header class="clock-topbar">
-          <div class="clock-topbar-left">
+          <div class="clock-topbar-row">
             <button type="button" class="clock-back">返回</button>
+            <div class="clock-mode" role="group" aria-label="选择模式">
+              <button type="button" data-mode="basic" class="active">入门</button>
+              <button type="button" data-mode="advanced">进阶</button>
+              <button type="button" data-mode="expert">高手</button>
+            </div>
           </div>
-          <div class="clock-mode" role="group" aria-label="选择模式">
-            <button type="button" data-mode="basic" class="active">入门</button>
-            <button type="button" data-mode="advanced">进阶</button>
-            <button type="button" data-mode="expert">高手</button>
+          <div class="clock-topbar-row clock-topbar-rewards">
+            <span class="clock-rewards" aria-label="练习获得的宝石"></span>
+            <button type="button" class="clock-gift" aria-label="打开礼物橱窗"></button>
           </div>
         </header>
         <main class="clock-main">
@@ -748,6 +1216,10 @@
             <span class="clock-pin"></span>
           </div>
           <button type="button" class="clock-readout" aria-live="polite" aria-label="点击播报当前时间"></button>
+          <div class="clock-learn" role="group" aria-label="学习或练习">
+            <button type="button" data-phase="learn" class="active">学习</button>
+            <button type="button" data-phase="practice">练习</button>
+          </div>
         </main>
         <p class="clock-tip">拖动时针，看看现在是几点</p>
         <div class="clock-orbs" aria-hidden="true">
@@ -761,7 +1233,19 @@
     stage = root;
     dial = root.querySelector(".clock-dial");
     readout = root.querySelector(".clock-readout");
+    learnEl = root.querySelector(".clock-learn");
     tip = root.querySelector(".clock-tip");
+    starsEl = root.querySelector(".clock-rewards");
+    giftBtnEl = root.querySelector(".clock-gift");
+    // 按恢复的状态同步初始 DOM（模板默认是“入门 + 学习”）
+    stage.dataset.mode = state.mode;
+    root.querySelectorAll(".clock-mode button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === state.mode);
+    });
+    learnEl.querySelectorAll("button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.phase === state.phase);
+    });
+    stage.classList.toggle("is-practice", state.phase === "practice");
     handEls = {
       hour: root.querySelector(".hand-hour"),
       minute: root.querySelector(".hand-minute"),
@@ -803,14 +1287,18 @@
     root.querySelector(".clock-back").addEventListener("click", () => {
       if (host && typeof host.back === "function") host.back();
     });
-    // 点读数牌立刻播报当前时间
-    readout.addEventListener("click", announce);
+    // 点读数牌：学习态播报当前时间；练习态开始/重播目标时间
+    readout.addEventListener("click", onReadoutClick);
     // 点太阳/月亮：放大还原 + 时段问候
     skyRefs.sun.addEventListener("click", () => pokeOrb("sun"));
     skyRefs.moon.addEventListener("click", () => pokeOrb("moon"));
     root.querySelectorAll(".clock-mode button").forEach((btn) => {
       btn.addEventListener("click", () => setMode(btn.dataset.mode));
     });
+    learnEl.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => setPhase(btn.dataset.phase));
+    });
+    if (giftBtnEl) giftBtnEl.addEventListener("click", openGiftShelf);
     dial.addEventListener("pointerdown", onPointerDown);
     dial.addEventListener("pointermove", onPointerMove);
     dial.addEventListener("pointerup", endDrag);
@@ -826,10 +1314,41 @@
     skyAnim.moonUp = false;
     computeSkyGeometry();
     render();
+    updateTip();
+    renderPracticeStars();
+    refreshGiftShelf();
     preloadAudio();
-    // 进入活动先打个招呼：「XXX，我们来认识时钟吧」（没有名字时用通用提示语）
+    checkViewport();
+    // 恢复预览（deferAudio）时先不出声，等用户点「欢迎回来」再 activate
+    if (!host.deferAudio) playEntry();
+  }
+
+  // 播放入口问候「XXX，我们来认识时钟吧」；练习模式则在问候结束后自动出第一题
+  function playEntry() {
+    if (entryActivated || !root || !host) return;
+    entryActivated = true;
+    const startRestoredPractice =
+      state.phase === "practice" && state.practice === "asking"
+        ? () => {
+            // 问候语播完时可能已切走/已集满，保持这两道保护
+            if (root && state.phase === "practice" && state.practice === "asking") {
+              startPractice();
+            }
+          }
+        : null;
+    // 恢复（deferAudio）：先播「欢迎回来」，播完再出题，不重复“我们来认识时钟吧”
+    if (
+      host.deferAudio &&
+      typeof Speaker !== "undefined" &&
+      typeof Speaker.playWelcomeBack === "function"
+    ) {
+      Speaker.playWelcomeBack(host.name || "", startRestoredPractice);
+      return;
+    }
     if (typeof Speaker !== "undefined" && typeof Speaker.playClockWelcome === "function") {
-      Speaker.playClockWelcome(host.name || "");
+      Speaker.playClockWelcome(host.name || "", startRestoredPractice);
+    } else if (startRestoredPractice) {
+      startRestoredPractice();
     }
   }
 
@@ -840,17 +1359,30 @@
     skyAnim.raf = 0;
     skyAnim.last = 0;
     window.removeEventListener("resize", onResize);
+    cancelRewardFx();
+    entryActivated = false;
+    if (stage) stage.classList.remove("is-hour-drag");
     drag = null;
     root = null;
     host = null;
     stage = null;
     dial = null;
     readout = null;
+    learnEl = null;
     tip = null;
+    starsEl = null;
+    giftBtnEl = null;
     skyRefs = null;
     handEls = null;
     if (typeof Speaker !== "undefined") Speaker.stop();
   }
 
-  (window.ActivityModules = window.ActivityModules || {}).clock = { mount, unmount };
+  (window.ActivityModules = window.ActivityModules || {}).clock = {
+    mount,
+    unmount,
+    // 从礼物展柜等页面回到活动时由宿主调用，重新读取礼物并刷新缩略图
+    refresh: refreshGiftShelf,
+    // 恢复预览后由「欢迎回来」的点击触发，播放进入问候（练习模式随后出题）
+    activate: playEntry,
+  };
 })();

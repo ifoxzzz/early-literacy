@@ -224,8 +224,8 @@ const Speaker = {
     return this.audioUrl("phrases/clockWelcome.mp3");
   },
 
-  playClockWelcome(name) {
-    this.play([this.clockWelcomeFile(name)]);
+  playClockWelcome(name, onDone) {
+    this.play([this.clockWelcomeFile(name)], onDone);
   },
 
   // 整字一笔不差地临摹完成：表扬「XXX小朋友，写得真棒！」
@@ -380,8 +380,8 @@ const Speaker = {
   },
 
   // 恢复进度页：播放「XXX小朋友，欢迎回来！」
-  playWelcomeBack(name) {
-    this.play([this.welcomeBackFile(name)]);
+  playWelcomeBack(name, onDone) {
+    this.play([this.welcomeBackFile(name)], onDone);
   },
 
   // 一个字的全部真人语音：单字、组词、注解（没有预生成文件的项目直接忽略）

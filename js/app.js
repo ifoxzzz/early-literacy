@@ -179,6 +179,14 @@
     }
     if (name === "gifts") {
       snapshot.gifts = { mode: giftShelfMode, returnView: giftsReturnView };
+      // 从活动内打开的展柜：也记住活动 id，恢复时直接回到活动本身
+      if (giftsReturnView === "activity" && activeActivityId) {
+        snapshot.activityId = activeActivityId;
+      }
+    }
+    if (name === "activity" && activeActivityId) {
+      // 具体活动本身不做题内进度快照，但记住是哪个活动，恢复时直接回到它
+      snapshot.activityId = activeActivityId;
     }
     Storage.saveResume(snapshot);
   }
@@ -517,6 +525,24 @@
     return false;
   }
 
+  // 恢复到某个活动：先静默挂载出活动页面作为预览，等用户点「欢迎回来」
+  // 拿到一次用户手势后再激活语音（否则会被浏览器的自动播放策略拦截）
+  function restoreActivity(activityId) {
+    const ready = openActivity(activityId, { deferAudio: true });
+    resumeWelcomeTask = () => {
+      Promise.resolve(ready).then(() => {
+        if (
+          activeActivityId === activityId &&
+          activeActivity &&
+          typeof activeActivity.activate === "function"
+        ) {
+          activeActivity.activate();
+        }
+      });
+    };
+    return resumeSucceeded(true);
+  }
+
   function tryResume() {
     const snapshot = Storage.resume();
     if (!snapshot) return false;
@@ -583,11 +609,21 @@
           if (!user) return failResume();
           renderActivities();
           return resumeSucceeded();
-        case "activity":
-          // 具体活动不保存进度，恢复时回到小课堂大厅
+        case "activity": {
           if (!user) return failResume();
+          // 记住的是具体活动且仍可用：直接回到该活动页（活动自己会恢复学习/练习与难度）
+          const activityId = snapshot.activityId;
+          const activityItem =
+            activityId && window.ActivityRegistry
+              ? window.ActivityRegistry.get(activityId)
+              : null;
+          if (activityItem && !activityItem.comingSoon) {
+            return restoreActivity(activityId);
+          }
+          // 没记录活动或活动已下线：回落到小课堂大厅
           renderActivities();
           return resumeSucceeded();
+        }
         case "result":
           if (!restoreResult(snapshot, user, { preview: true })) return failResume();
           // 还有可挑选的礼物没领，才算需要继续的进度页
@@ -597,6 +633,15 @@
         case "gifts": {
           const saved = snapshot.gifts;
           if (!user || !saved || typeof saved !== "object") return failResume();
+          // 从活动内打开的展柜：直接回到活动页，比恢复成展柜更符合“回到上次页面”
+          if (saved.returnView === "activity" && snapshot.activityId) {
+            const actItem = window.ActivityRegistry
+              ? window.ActivityRegistry.get(snapshot.activityId)
+              : null;
+            if (actItem && !actItem.comingSoon) {
+              return restoreActivity(snapshot.activityId);
+            }
+          }
           // 从结束页进的展柜可原样返回；练习页/写字页的展柜在恢复后回到选册页
           let returnView = "volumes";
           if (
@@ -670,8 +715,10 @@
   }
 
   function show(name) {
-    // 离开具体活动时卸载它并停止语音，避免后台继续播放或占用资源
-    if (name !== "activity" && activeActivity) {
+    // 离开具体活动时卸载它并停止语音，避免后台继续播放或占用资源。
+    // 例外：从活动内打开礼物展柜时先保留活动，返回时能原样回到时钟（进度不丢）。
+    const keepActivity = name === "gifts" && giftsReturnView === "activity";
+    if (name !== "activity" && activeActivity && !keepActivity) {
       if (typeof activeActivity.unmount === "function") activeActivity.unmount();
       activeActivity = null;
       views.activity.innerHTML = "";
@@ -694,8 +741,14 @@
     if (name !== "gifts") stopGiftAudioPrefetch();
     // 进入练习/写字/小书桌/结束页时刷新迷你礼物橱窗（从礼物展柜返回时礼物可能已变化）
     if (name === "quiz" || name === "writing" || name === "volumes" || name === "result") renderGiftMiniShelves();
+    // 活动内的礼物缩略图是活动自己渲染的，回到活动时让它刷新（同写字页从展柜返回的做法）
+    if (name === "activity" && activeActivity && typeof activeActivity.refresh === "function") {
+      activeActivity.refresh();
+    }
     // 回到首页时，「关于我」入口上的小气泡重新冒一次
     if (name === "home") replaySiteHint();
+    // 进入小书桌时，入口上方的小气泡提示一次「趣味小课堂」
+    if (name === "volumes") replayActivitiesHint();
     resumeView = name;
     saveResume(name);
   }
@@ -1139,22 +1192,42 @@
     });
   }
 
-  /* ---------- 趣味小课堂：小书桌入口缩略图 + 活动大厅 ---------- */
-  // 入口缩略图与礼物橱窗同尺寸：用 2×2 小格展示已登记的活动图标，不足留空
+  /* ---------- 趣味小课堂：小书桌入口 + 活动大厅 ---------- */
+  // 入口画成一个小风车：圆形轮廓与右上角金色礼物橱窗差别明显，四片扇叶代表多个小活动，
+  // 缓慢自转传达“可以玩起来”，不再沿用“小格橱窗”的形态。
   function renderActivityEntry() {
     const el = $("#btn-activities");
     if (!el) return;
-    const list = (window.ActivityRegistry ? ActivityRegistry.list() : []).slice(0, 4);
-    const cells = [];
-    for (let i = 0; i < 4; i++) {
-      const activity = list[i];
-      cells.push(
-        `<span class="act-cell${activity ? "" : " is-empty"}" aria-hidden="true">${
-          activity ? activity.icon || "" : ""
-        }</span>`
-      );
-    }
-    el.innerHTML = `<span class="act-grid" aria-hidden="true">${cells.join("")}</span>`;
+    el.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <circle cx="32" cy="32" r="27" fill="#fffdf5" stroke="#e6c68f" stroke-width="2"></circle>
+      <g class="blades">
+        <path d="M32 32 L32 9 Q45 12 45 22 Q45 30 32 32 Z" fill="#f2a541"></path>
+        <path d="M32 32 L55 32 Q52 45 42 45 Q34 45 32 32 Z" fill="#63b7a3"></path>
+        <path d="M32 32 L32 55 Q19 52 19 42 Q19 34 32 32 Z" fill="#7fb3e8"></path>
+        <path d="M32 32 L9 32 Q12 19 22 19 Q30 19 32 32 Z" fill="#ef8f8f"></path>
+      </g>
+      <circle cx="32" cy="32" r="4.5" fill="#fff3dc" stroke="#d9a566" stroke-width="2"></circle>
+    </svg>`;
+  }
+
+  // 入口上方的小气泡：每次进入小书桌重新播一次「冒出 → 停留 → 收回」，
+  // 与首页「关于我」气泡同样的做法，只提示入口在哪，不常驻。
+  // 可点击时段由定时器精确控制：淡入完成后开启，淡出前关闭，不留隐形热区。
+  let hintLiveTimer = 0;
+  let hintEndTimer = 0;
+  function replayActivitiesHint() {
+    const el = $("#activities-hint");
+    if (!el) return;
+    clearTimeout(hintLiveTimer);
+    clearTimeout(hintEndTimer);
+    el.classList.remove("is-on", "is-live");
+    void el.offsetWidth; // 强制回流，让动画从头开始
+    el.classList.add("is-on");
+    // 0.3s 延迟 + 淡入结束（约 0.8s）后才允许点击；淡出开始前收回
+    hintLiveTimer = setTimeout(() => el.classList.add("is-live"), 900);
+    hintEndTimer = setTimeout(() => {
+      el.classList.remove("is-on", "is-live");
+    }, 5500);
   }
 
   // 活动大厅：大图标网格；具体活动由 activities/<id>/ 独立实现，后续按需加载
@@ -1196,6 +1269,7 @@
   //   assets/audio/<id>/index.js    → 可选，活动自己的语音清单
   // 大厅与入口属于“壳”，具体活动由这里统一按需加载，避免拖慢首页。
   let activeActivity = null;
+  let activeActivityId = ""; // 当前活动的 id，用于恢复时直接回到该活动页面
   let activityLoading = "";
   const activityScripts = new Map();
 
@@ -1235,6 +1309,7 @@
       activeActivity.unmount();
     }
     activeActivity = null;
+    activeActivityId = "";
     activityLoading = "";
     views.activity.innerHTML = "";
     Speaker.stop();
@@ -1243,6 +1318,9 @@
 
   // 活动资源加载失败：给出提示与返回按钮，避免停在空白页
   function showActivityError(text) {
+    // 加载失败时不再记录活动 id，下次恢复回落到小课堂大厅
+    activeActivityId = "";
+    saveResume("activity");
     views.activity.innerHTML = `<div class="activity-error">
       <p class="activity-loading">${text}</p>
       <button type="button" class="btn btn-ghost">返回小课堂</button>
@@ -1253,24 +1331,26 @@
     });
   }
 
-  function openActivity(id) {
+  function openActivity(id, options) {
+    const opts = options || {};
     const item = window.ActivityRegistry ? ActivityRegistry.get(id) : null;
-    if (!item || item.comingSoon || activityLoading) return;
+    if (!item || item.comingSoon || activityLoading) return Promise.resolve(false);
     activityLoading = id;
+    activeActivityId = id; // 记下当前活动，恢复时可直接回到这个活动页
     views.activity.innerHTML = '<p class="activity-loading">小课堂马上就来…</p>';
     show("activity");
     const ver = window.APP_VERSION || "";
-    Promise.all([
+    const ready = Promise.all([
       loadActivityStyle(id),
       loadActivityScript(`assets/audio/${id}/index.js?v=${ver}`),
       loadActivityScript(`activities/${id}/activity.js?v=${ver}`),
     ]).then((results) => {
-      if (activityLoading !== id) return; // 加载期间已返回大厅
+      if (activityLoading !== id) return false; // 加载期间已返回大厅
       activityLoading = "";
       const module = (window.ActivityModules || {})[id];
       if (!results[2] || !module || typeof module.mount !== "function") {
         showActivityError("小课堂暂时进不去，稍后再试试吧");
-        return;
+        return false;
       }
       views.activity.innerHTML = "";
       activeActivity = module;
@@ -1281,13 +1361,22 @@
         module.mount(views.activity, {
           back: closeActivity,
           name: (user && user.name) || session.userName || "",
+          // 活动内点击礼物缩略图：打开礼物展柜，返回时回到该活动
+          openGifts: () => openGiftView("activity"),
+          // 恢复预览时先静默挂载，等用户点「欢迎回来」再激活语音
+          deferAudio: !!opts.deferAudio,
+          // 练习集满宝石后由活动发放的神秘礼物名称，避免两端各写一份字符串
+          mysteryGiftName: MYSTERY_GIFT_NAME,
         });
+        return true;
       } catch (e) {
         console.error("小课堂加载失败", e);
         activeActivity = null;
         showActivityError("小课堂暂时进不去，稍后再试试吧");
+        return false;
       }
     });
+    return ready;
   }
 
   /* ---------- 选择学习内容：列出现有册 ---------- */
@@ -5330,6 +5419,10 @@
   $("#btn-activities").addEventListener("click", () => {
     renderActivities();
   });
+  // 入口上方的小气泡同样可点，点了也直接进小课堂
+  $("#activities-hint").addEventListener("click", () => {
+    renderActivities();
+  });
   $("#btn-activities-back").addEventListener("click", backToVolumes);
   // 大厅卡片：非「即将上线」的活动按需加载并进入
   $("#activities-grid").addEventListener("click", (e) => {
@@ -5354,6 +5447,16 @@
   $("#btn-gifts-back").addEventListener("click", () => {
     closeGiftBubble();
     stopGiftAudioPrefetch(); // 退出展柜时停止礼物音频逐个加载
+    // 从活动内打开的展柜：回到仍挂载着的活动（时钟进度不丢），并重算一次布局
+    if (giftsReturnView === "activity") {
+      if (activeActivity) {
+        show("activity");
+        window.dispatchEvent(new Event("resize"));
+      } else {
+        show("volumes"); // 刷新等异常情况下活动已不在，退回小书桌
+      }
+      return;
+    }
     show(giftsReturnView);
     if (giftsReturnView === "quiz") applyGridLayout();
   });

@@ -191,6 +191,18 @@ const Storage = {
     return `early-literacy-learn-mode:${id || this.currentId()}`;
   },
 
+  clockPhaseKey(id) {
+    return `early-literacy-clock-phase:${id || this.currentId()}`;
+  },
+
+  clockModeKey(id) {
+    return `early-literacy-clock-mode:${id || this.currentId()}`;
+  },
+
+  clockStarsKey(id) {
+    return `early-literacy-clock-stars:${id || this.currentId()}`;
+  },
+
   traceCountKey(id) {
     return `early-literacy-trace-count:${id || this.currentId()}`;
   },
@@ -300,6 +312,40 @@ const Storage = {
     const mode = v === "write" ? "write" : "read";
     localStorage.setItem(this.learnModeKey(id), mode);
     return mode;
+  },
+
+  // ---------- 认识时钟：记住「学习|练习」与难度 ----------
+  clockPhase(id) {
+    return localStorage.getItem(this.clockPhaseKey(id)) === "practice" ? "practice" : "learn";
+  },
+
+  setClockPhase(v, id) {
+    const phase = v === "practice" ? "practice" : "learn";
+    localStorage.setItem(this.clockPhaseKey(id), phase);
+    return phase;
+  },
+
+  clockMode(id) {
+    const v = localStorage.getItem(this.clockModeKey(id));
+    return v === "advanced" || v === "expert" ? v : "basic";
+  },
+
+  setClockMode(v, id) {
+    const mode = v === "advanced" || v === "expert" ? v : "basic";
+    localStorage.setItem(this.clockModeKey(id), mode);
+    return mode;
+  },
+
+  // 练习中已得的宝石数量（0–5），用于退出/恢复后接着计数
+  clockStars(id) {
+    const n = parseInt(localStorage.getItem(this.clockStarsKey(id)), 10);
+    return Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 0;
+  },
+
+  setClockStars(v, id) {
+    const n = Math.max(0, Math.min(5, Number(v) || 0));
+    localStorage.setItem(this.clockStarsKey(id), String(n));
+    return n;
   },
 
   // ---------- 临摹次数（按汉字记录，按小朋友独立保存） ----------

@@ -640,7 +640,7 @@
     if (state.phase === "practice") {
       if (state.practice === "paused") return "我还想玩";
       if (state.target != null) return readoutText(parts(state.target));
-      return "请准备…";
+      return "请稍等…";
     }
     return readoutText(parts(state.total));
   }
@@ -994,6 +994,11 @@
     handEls.minute.style.setProperty("--rot", a.minute + "deg");
     handEls.second.style.setProperty("--rot", a.second + "deg");
     readout.textContent = readoutLabel();
+    // 「请稍等…」表示题目还没生成（如恢复后正在播问候语），此时点击没有作用，直接禁用
+    readout.disabled =
+      state.phase === "practice" &&
+      state.practice === "asking" &&
+      state.target == null;
     readout.classList.toggle(
       "is-correct",
       state.phase === "practice" && state.practice === "done"

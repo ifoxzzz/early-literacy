@@ -647,6 +647,20 @@
   box-shadow: 0 1px 0 rgba(232, 200, 150, 0.9);
 }
 
+/* 「请稍等…」时禁用：题目还没生成，点击无作用，同时去掉悬停/按压反馈 */
+.clock-readout:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.clock-readout:disabled:hover,
+.clock-readout:disabled:active {
+  background: rgba(255, 252, 243, 0.9);
+  border-color: #ffd9a8;
+  transform: none;
+  box-shadow: 0 4px 0 rgba(232, 200, 150, 0.9);
+}
+
 /* 练习答对：读数牌切换成清新绿色，配合成功音效 */
 .clock-readout.is-correct {
   background: #e8f7ef;

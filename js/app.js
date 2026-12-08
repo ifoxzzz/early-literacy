@@ -734,8 +734,8 @@
     if (name !== "home") stopBubbles();
     // 离开结束页时清理小手和水波纹
     if (name !== "result") cleanupResultFx();
-    // 练习页保持屏幕常亮，离开练习页立即释放
-    if (name === "quiz") WakeLock.enable();
+    // 练习页、写字页与趣味小课堂活动页保持屏幕常亮（思考/临摹/拨表时需要），离开立即释放
+    if (name === "quiz" || name === "writing" || name === "activity") WakeLock.enable();
     else WakeLock.disable();
     // 离开礼物展柜时停止礼物音频逐个加载，避免阻塞后续操作
     if (name !== "gifts") stopGiftAudioPrefetch();

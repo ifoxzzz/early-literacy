@@ -7,7 +7,7 @@
   <script>
     // 全局唯一版本号（同时用于缓存失效）：改动任何 css/js/音频后递增版本号，
     // 如 1.0.0 → 1.0.1，即可让全部缓存失效；首页右下角显示的也是这个版本
-    var CACHE_VERSION = "1.5.3";
+    var CACHE_VERSION = "1.5.4";
     window.APP_VERSION = CACHE_VERSION;
     // 资源缓存标记：应用设置里「清理资源缓存」后更换。音频、字体、笔顺、图片等
     // 下载型资源的 URL 都会带上它，点一次清理即可绕过浏览器里的旧副本。
@@ -624,6 +624,40 @@
   <!-- 进入练习前的资源加载遮罩：所需资源全部就绪后再进入答题 -->
   <div class="dialog-mask hidden" id="loading-mask" role="status" aria-live="polite">
     <div class="dialog loading-dialog">
+      <!-- 转动的小风车：纯装饰，叶片绕轴心匀速旋转 -->
+      <div class="loading-hero" aria-hidden="true">
+        <svg class="loading-windmill" viewBox="0 0 120 150" focusable="false">
+          <defs>
+            <linearGradient id="loading-pole" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#d9a86c"></stop>
+              <stop offset="1" stop-color="#a5713c"></stop>
+            </linearGradient>
+            <linearGradient id="loading-blade-a" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffc766"></stop>
+              <stop offset="1" stop-color="#f09a30"></stop>
+            </linearGradient>
+            <linearGradient id="loading-blade-b" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ff9d6b"></stop>
+              <stop offset="1" stop-color="#e2603f"></stop>
+            </linearGradient>
+          </defs>
+          <ellipse cx="60" cy="143" rx="27" ry="5" fill="#c9a877" opacity="0.35"></ellipse>
+          <rect x="56.5" y="64" width="7" height="76" rx="3.5" fill="url(#loading-pole)"></rect>
+          <g transform="translate(60 62)">
+            <g class="loading-windmill-blades">
+              <path d="M0 0 L26 -26 Q41 0 26 26 Z" fill="url(#loading-blade-a)" stroke="#fff8ea" stroke-opacity="0.7" stroke-width="1.6" stroke-linejoin="round"></path>
+              <path d="M0 0 L26 -26 Q41 0 26 26 Z" fill="url(#loading-blade-b)" stroke="#fff8ea" stroke-opacity="0.7" stroke-width="1.6" stroke-linejoin="round" transform="rotate(90)"></path>
+              <path d="M0 0 L26 -26 Q41 0 26 26 Z" fill="url(#loading-blade-a)" stroke="#fff8ea" stroke-opacity="0.7" stroke-width="1.6" stroke-linejoin="round" transform="rotate(180)"></path>
+              <path d="M0 0 L26 -26 Q41 0 26 26 Z" fill="url(#loading-blade-b)" stroke="#fff8ea" stroke-opacity="0.7" stroke-width="1.6" stroke-linejoin="round" transform="rotate(270)"></path>
+            </g>
+          </g>
+          <circle cx="60" cy="62" r="7.5" fill="#fff8ea" stroke="#d99a4e" stroke-width="2.5"></circle>
+          <circle cx="60" cy="62" r="2.8" fill="#b8742f"></circle>
+          <path class="spark" d="M16 23.5 L17.3 26.7 L20.5 28 L17.3 29.3 L16 32.5 L14.7 29.3 L11.5 28 L14.7 26.7 Z"></path>
+          <path class="spark spark-2" d="M103 20.5 L104.5 24.5 L108.5 26 L104.5 27.5 L103 31.5 L101.5 27.5 L97.5 26 L101.5 24.5 Z"></path>
+          <path class="spark spark-3" d="M100 96 L101.1 98.9 L104 100 L101.1 101.1 L100 104 L98.9 101.1 L96 100 L98.9 98.9 Z"></path>
+        </svg>
+      </div>
       <p class="dialog-title" id="loading-title"></p>
       <p class="loading-tip">正在加载资源文件，请稍等…</p>
       <div class="loading-track" aria-hidden="true">

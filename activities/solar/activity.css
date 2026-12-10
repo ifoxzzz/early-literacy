@@ -18,12 +18,12 @@
   /* 中间档渐变：减小相邻像素的最大色阶落差，配合噪点抖动消除色带弧线 */
   background: radial-gradient(
     120% 90% at 72% 18%,
-    #1c376b 0%,
-    #16305f 22%,
-    #10224a 40%,
-    #0c1836 55%,
-    #0a142e 76%,
-    #070e22 100%
+    #12214a 0%,
+    #0e1a3d 22%,
+    #0a1430 40%,
+    #071026 55%,
+    #050b1c 76%,
+    #03050d 100%
   );
   color: #f3f7ff;
 }
@@ -46,7 +46,7 @@
   inset: 0;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.28' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23m)'/%3E%3C/svg%3E");
   background-size: 160px 160px, 220px 220px;
-  opacity: 0.1;
+  opacity: 0.13;
 }
 
 .solar-stars i {
@@ -73,7 +73,7 @@
 .solar-nebula {
   position: absolute;
   border-radius: 50%;
-  opacity: 0.55;
+  opacity: 0.28;
 }
 
 /* 星云改为自带内部噪点的 SVG 背景：渐变与抖动在同一张图里，色带在源头被打散；
@@ -165,15 +165,9 @@
   letter-spacing: -0.03em;
 }
 
-.solar-title {
-  flex: 1;
-  margin: 0;
-  text-align: center;
-  font-size: calc(clamp(16px, 3.6vmin, 24px) * var(--fs));
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #fff4d8;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+/* 顶栏没有标题后，用 auto 外边距把右侧的速度/暂停/重播按钮推到最右边 */
+.solar-back {
+  margin-right: auto;
 }
 
 /* ---------- 主区域：舞台 + 信息面板 ---------- */
@@ -531,34 +525,49 @@
   margin: -48px 0 0 -48px;
 }
 
-/* 地图与云层横向滚动：图层宽 200%，两个半幅并排，滚半幅正好循环 */
+/* 球面贴图：外层 svg 铺满圆形；内部按纬度分成若干条带（每个条带是一个嵌套 svg，
+   只显示该纬度段的地图），条带越靠两极越窄越矮，实现「中间撑开、边缘压扁」的球面感。
+   条带内并排两幅地图横向滚动，滚一整圈（400 用户单位）正好循环。 */
 .solar-earth-map,
 .solar-earth-clouds {
   position: absolute;
   left: 0;
   top: 0;
-  width: 200%;
+  width: 100%;
   height: 100%;
 }
 
-.solar-earth-map {
+/* 自转轴倾斜约 23.4°（真实地球）：只旋转贴图、云层与极地冰盖，
+   昼夜明暗仍由太阳方向决定，不随轴倾斜 */
+.solar-earth-map,
+.solar-earth-clouds,
+.solar-earth-ice {
+  transform: rotate(23.4deg);
+  transform-origin: 50% 50%;
+}
+
+/* 云层单独一层平面叠加：条带里重复做高斯模糊会明显拖慢渲染 */
+.solar-earth-clouds {
+  opacity: 0.9;
+}
+
+.solar-earth-scroll {
   animation: solar-earth-scroll calc(8s / var(--anim-speed, 1)) linear infinite;
 }
 
-.solar-earth-clouds {
-  opacity: 0.9;
+.solar-cloud-scroll {
   animation: solar-cloud-scroll calc(14s / var(--anim-speed, 1)) linear infinite;
 }
 
 @keyframes solar-earth-scroll {
   to {
-    transform: translateX(-50%);
+    transform: translateX(-400px);
   }
 }
 
 @keyframes solar-cloud-scroll {
   to {
-    transform: translateX(-50%);
+    transform: translateX(-400px);
   }
 }
 

@@ -82,6 +82,8 @@
   let calloutDot = null;
   let calloutTarget = null;
   let calloutTimer = 0;
+  // 标签左右方向的迟滞状态：0 未定、+1 放右侧、-1 放左侧
+  let calloutDx = 0;
   // 轨道动画用椭圆参数方程在 rAF 里实时算坐标（旋转容器只能得到圆，元素会偏离椭圆轨道）
   let simTime = 0;
   let lastFrame = 0;
@@ -93,16 +95,57 @@
 
   // 地球贴图：同一张 400×400 世界地图并排画两遍，滚动半屏后正好接回起点，循环无跳变。
   // 地图为 Natural Earth 真实海岸线（gen_world_map_svg.py 生成），接缝在太平洋，跨缝陆地由 ±400 复制补全。
+  // 地图贴图位图：预渲染成 PNG（gen_world_map_svg.py 生成），所有球面条带共享同一张纹理。
+  // 之前每个条带都引用矢量 <use>，整幅几百条路径被重复光栅化几十次，动画会明显卡顿。
+  function earthMapUrl() {
+    const rel = "images/solar/earth-map.png";
+    const ver =
+      (typeof Resource !== "undefined" && Resource.hash && Resource.hash(rel)) ||
+      window.APP_VERSION ||
+      "1";
+    return Resource.url(`assets/${rel}?h=${ver}`);
+  }
+
+  // 球面贴图：把等距圆柱地图按经度切成竖条，每条按球面正交投影 R·sin(经度) 定位并缩窄，
+  // 于是正对观察者的中间部分被撑开、左右边沿被压扁，近似真实球面。
+  // 每条是一个嵌套 <svg>，viewBox 只取该经度段的地图区域，内部一张位图横向滚动
+  // （滚动单位 400 = 一整圈经度，所有条同步，内容不错位；屏幕速度由条宽决定，边缘自然变慢）。
+  function earthStrips(cls) {
+    const mapUrl = earthMapUrl();
+    const R = 200;
+    // 小地球尺寸很小，减少竖条数以省渲染开销
+    const N = /mini/.test(cls) ? 12 : /mid/.test(cls) ? 18 : 24;
+    let out = "";
+    for (let j = 0; j < N; j++) {
+      const l1 = -Math.PI / 2 + (j / N) * Math.PI; // 左界经度
+      const l2 = -Math.PI / 2 + ((j + 1) / N) * Math.PI; // 右界经度
+      const xL = 200 + R * Math.sin(l1);
+      const w = R * (Math.sin(l2) - Math.sin(l1));
+      // 可见半球 180° 对应等距圆柱地图 200 宽（整幅 400 = 360°）
+      const u1 = ((l1 + Math.PI / 2) / Math.PI) * 200;
+      const du = ((l2 - l1) / Math.PI) * 200;
+      out +=
+        `<svg x="${xL.toFixed(2)}" y="0" width="${w.toFixed(
+          2
+        )}" height="400" viewBox="0 0 ${du.toFixed(3)} 400" preserveAspectRatio="none" overflow="hidden">` +
+        `<g transform="translate(${(-u1).toFixed(2)} 0)">` +
+        `<g class="solar-earth-scroll"><image href="${mapUrl}" width="800" height="400" preserveAspectRatio="none"></image></g>` +
+        `</g></svg>`;
+    }
+    return out;
+  }
+
   function earthMarkup(cls) {
     return `
       <button type="button" class="solar-hit solar-earth ${cls}" data-speak="earth" aria-label="地球">
-        <svg class="solar-earth-map" viewBox="0 0 800 400" preserveAspectRatio="none" aria-hidden="true">
-          <use href="#solar-map" width="400" height="400"></use>
-          <use href="#solar-map" x="400" width="400" height="400"></use>
+        <svg class="solar-earth-map" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
+          ${earthStrips(cls)}
         </svg>
-        <svg class="solar-earth-clouds" viewBox="0 0 800 400" preserveAspectRatio="none" aria-hidden="true">
-          <use href="#solar-clouds" width="400" height="400"></use>
-          <use href="#solar-clouds" x="400" width="400" height="400"></use>
+        <svg class="solar-earth-clouds" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
+          <g class="solar-cloud-scroll">
+            <use href="#solar-clouds" width="400" height="400"></use>
+            <use href="#solar-clouds" x="400" width="400" height="400"></use>
+          </g>
         </svg>
         <span class="solar-earth-ice"></span>
         <span class="solar-earth-shade"></span>
@@ -351,11 +394,16 @@
       return;
     }
     const c = worldCenterOf(calloutTarget);
-    // 默认标签放在右上；靠近顶边改放下方，靠近右边改放左侧，避免被裁切
-    let dx = 0.62;
+    // 默认标签放在右上；靠近顶边改放下方，靠近右边改放左侧，避免被裁切。
+    // 左右方向加迟滞：目标恰好落在阈值附近时（如竖屏太阳中心正好在 760），
+    // 逐帧测量的浮点抖动会让标签在左上/右上之间反复跳动，必须跨越阈值带才翻转。
+    let dx;
+    if (calloutDx > 0) dx = c.x > 760 ? -0.62 : 0.62;
+    else if (calloutDx < 0) dx = c.x < 720 ? 0.62 : -0.62;
+    else dx = c.x > 740 ? -0.62 : 0.62;
+    calloutDx = dx;
     let dy = -0.78;
     if (c.y < 190) dy = 0.78;
-    if (c.x > 760) dx = -0.62;
     const chipDist = c.radius + 84;
     const cx = c.x + dx * chipDist;
     const cy = c.y + dy * chipDist;
@@ -387,6 +435,7 @@
   function showCallout(target) {
     if (!calloutEl || !calloutChip) return;
     calloutTarget = target;
+    calloutDx = 0;
     calloutChip.textContent = CALLOUT_NAMES[target.dataset.speak] || "";
     updateCalloutPos();
     calloutEl.classList.add("is-show");
@@ -404,6 +453,7 @@
       calloutTimer = 0;
     }
     calloutTarget = null;
+    calloutDx = 0;
     if (calloutEl) calloutEl.classList.remove("is-show");
   }
 
@@ -873,7 +923,6 @@
 
         <header class="solar-topbar">
           <button type="button" class="solar-back">返回</button>
-          <h1 class="solar-title">太阳、地球和月亮</h1>
           <button type="button" class="solar-speed" aria-label="动画速度 1 倍，点击切换">1×</button>
           <button type="button" class="solar-pause" aria-label="暂停画面">⏸</button>
           <button type="button" class="solar-replay" aria-label="再听一遍">🔊</button>

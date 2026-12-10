@@ -38,4 +38,12 @@
     icon: "⏰",
     desc: "认一认，读一读",
   });
+
+  // 认识天体：三级缩放镜头，观察自转、月亮绕地与地球公转
+  ActivityRegistry.register({
+    id: "solar",
+    name: "我们的家",
+    icon: "🌍",
+    desc: "认识太阳、地球、月亮",
+  });
 })();

@@ -1,0 +1,1099 @@
+/* 趣味小课堂：太阳、地球和月亮
+   所有类名统一加 solar- 前缀，只在本活动挂载期间生效。
+   世界坐标固定 1000×1000，由 activity.js 的 fitWorld() 等比缩放。 */
+
+#view-activity.activity-view {
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.solar-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* 中间档渐变：减小相邻像素的最大色阶落差，配合噪点抖动消除色带弧线 */
+  background: radial-gradient(
+    120% 90% at 72% 18%,
+    #1c376b 0%,
+    #16305f 22%,
+    #10224a 40%,
+    #0c1836 55%,
+    #0a142e 76%,
+    #070e22 100%
+  );
+  color: #f3f7ff;
+}
+
+/* ---------- 星空背景 ---------- */
+.solar-sky {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 深蓝背景上大半径径向渐变会出现 8-bit 量化色带（弧形线条）：
+   1) 细/粗两层抖动噪点打散色阶（粗粒对付宽缓色带，细粒对付窄阶跳）；
+   2) 星云自身改为带内部噪点的 SVG 背景（见下） */
+.solar-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.28' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23m)'/%3E%3C/svg%3E");
+  background-size: 160px 160px, 220px 220px;
+  opacity: 0.1;
+}
+
+.solar-stars i {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: #fffdf2;
+  box-shadow: 0 0 6px rgba(255, 252, 230, 0.9);
+  animation: solar-twinkle calc(3.2s / var(--anim-speed, 1)) ease-in-out infinite;
+}
+
+@keyframes solar-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.solar-nebula {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0.55;
+}
+
+/* 星云改为自带内部噪点的 SVG 背景：渐变与抖动在同一张图里，色带在源头被打散；
+   噪点与渐变都放在 mask 组内随径向衰减，避免元素直边露出来 */
+.solar-nebula-a {
+  left: -10%;
+  top: -15%;
+  width: 70%;
+  height: 60%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='700' height='600' preserveAspectRatio='none'%3E%3Cdefs%3E%3CradialGradient id='g' cx='350' cy='300' r='350' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%234c74dc' stop-opacity='0.38'/%3E%3Cstop offset='0.45' stop-color='%234c74dc' stop-opacity='0.2'/%3E%3Cstop offset='0.72' stop-color='%234c74dc' stop-opacity='0.05'/%3E%3Cstop offset='1' stop-color='%234c74dc' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='m' cx='350' cy='300' r='350' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='0.55' stop-color='%23fff' stop-opacity='0.85'/%3E%3Cstop offset='0.8' stop-color='%23fff' stop-opacity='0'/%3E%3Cstop offset='1' stop-color='%23fff' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.30 0 0 0 0 0.45 0 0 0 0 0.86 0 0 0 0.6 0'/%3E%3C/filter%3E%3Cmask id='mk'%3E%3Crect width='700' height='600' fill='url(%23m)'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23mk)'%3E%3Crect width='700' height='600' fill='url(%23g)'/%3E%3Crect width='700' height='600' filter='url(%23n)' opacity='0.5'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%;
+}
+
+.solar-nebula-b {
+  right: -15%;
+  bottom: -20%;
+  width: 80%;
+  height: 70%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='700' preserveAspectRatio='none'%3E%3Cdefs%3E%3CradialGradient id='g' cx='400' cy='350' r='400' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%239650c8' stop-opacity='0.24'/%3E%3Cstop offset='0.45' stop-color='%239650c8' stop-opacity='0.13'/%3E%3Cstop offset='0.72' stop-color='%239650c8' stop-opacity='0.04'/%3E%3Cstop offset='1' stop-color='%239650c8' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='m' cx='400' cy='350' r='400' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='0.55' stop-color='%23fff' stop-opacity='0.85'/%3E%3Cstop offset='0.8' stop-color='%23fff' stop-opacity='0'/%3E%3Cstop offset='1' stop-color='%23fff' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.62 0 0 0 0 0.36 0 0 0 0 0.82 0 0 0 0.6 0'/%3E%3C/filter%3E%3Cmask id='mk'%3E%3Crect width='800' height='700' fill='url(%23m)'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23mk)'%3E%3Crect width='800' height='700' fill='url(%23g)'/%3E%3Crect width='800' height='700' filter='url(%23n)' opacity='0.5'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%;
+}
+
+.solar-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* ---------- 顶栏 ---------- */
+.solar-topbar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) clamp(14px, 3vw, 28px) 8px;
+}
+
+.solar-back,
+.solar-replay,
+.solar-speed,
+.solar-pause {
+  border: 1px solid rgba(180, 210, 255, 0.3);
+  background: rgba(10, 22, 48, 0.5);
+  color: #f0f6ff;
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-family: inherit;
+  font-size: calc(clamp(14px, 2.8vmin, 17px) * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.solar-back:hover,
+.solar-replay:hover,
+.solar-speed:hover,
+.solar-pause:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.solar-back:active,
+.solar-replay:active,
+.solar-speed:active,
+.solar-pause:active {
+  transform: scale(0.95);
+}
+
+/* 顶栏右侧的圆形小按钮：🔊 重播 / ⏸ 暂停 / 速度倍率 */
+.solar-replay,
+.solar-speed,
+.solar-pause {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(clamp(18px, 4vmin, 24px) * var(--fs));
+}
+
+.solar-speed {
+  font-size: calc(clamp(13px, 2.6vmin, 16px) * var(--fs));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.solar-title {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+  font-size: calc(clamp(16px, 3.6vmin, 24px) * var(--fs));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fff4d8;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- 主区域：舞台 + 信息面板 ---------- */
+.solar-main {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.solar-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.solar-world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1000px;
+  height: 1000px;
+  margin: -500px 0 0 -500px;
+  transform: scale(var(--scene-scale, 0.5));
+  transform-origin: center;
+}
+
+.solar-panel {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  width: clamp(230px, 27vw, 340px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 clamp(16px, 2.4vw, 30px) clamp(18px, 3vh, 34px) 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.solar-panel::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- 镜头切换 ---------- */
+.solar-scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.solar-scene.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* 只有当前场景里的星球可点；正在淡出的旧场景不再接收点击 */
+.solar-scene.is-active .solar-hit {
+  pointer-events: auto;
+}
+
+.solar-scene.is-leaving,
+.solar-scene.is-leaving .solar-hit {
+  pointer-events: none;
+}
+
+/* 非当前场景的动画暂停，既省电也避免切回来时位置跳变 */
+.solar-scene:not(.is-active):not(.is-leaving) * {
+  animation-play-state: paused;
+}
+
+.solar-scene.is-entering {
+  animation: solar-zoom-in 0.76s cubic-bezier(0.2, 0.7, 0.25, 1) both;
+}
+
+.solar-scene.is-leaving {
+  z-index: 4;
+  opacity: 1;
+  visibility: visible;
+  animation: solar-zoom-out 0.76s ease both;
+}
+
+@keyframes solar-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--zoom-from, 0.62));
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes solar-zoom-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(var(--zoom-to, 1.45));
+  }
+}
+
+/* 暂停按钮只冻结轨道运动轨迹（由 activity.js 的 userPaused 控制 simTime）；
+   地球/月亮自转、太阳光芒、星星闪烁等 CSS 动画继续运行，故此处不再暂停 CSS 动画。
+   页面切到后台时浏览器会自动暂停 rAF 与动画渲染。 */
+
+/* ---------- 通用星球按钮 ---------- */
+.solar-hit {
+  position: absolute;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.solar-hit:focus-visible,
+.solar-back:focus-visible,
+.solar-replay:focus-visible,
+.solar-speed:focus-visible,
+.solar-pause:focus-visible,
+.solar-levels button:focus-visible {
+  outline: 3px solid rgba(255, 220, 140, 0.9);
+  outline-offset: 3px;
+}
+
+/* ---------- 太阳 ---------- */
+.solar-sun {
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 38% 34%,
+    #fffbe0 0 16%,
+    #ffe27a 36%,
+    #ffb02e 66%,
+    #f47b18 100%
+  );
+  box-shadow: 0 0 40px 12px rgba(255, 220, 120, 0.55),
+    0 0 120px 40px rgba(255, 170, 60, 0.28),
+    0 0 220px 80px rgba(255, 140, 40, 0.14);
+  animation: solar-sun-breathe calc(6s / var(--anim-speed, 1)) ease-in-out infinite;
+}
+
+/* 自转镜头的近景太阳：缩小并把整个圆面收回世界坐标内，辉光同步收敛 */
+.solar-sun-spin {
+  left: 630px;
+  top: 300px;
+  width: 370px;
+  height: 370px;
+  box-shadow: 0 0 30px 10px rgba(255, 220, 120, 0.5),
+    0 0 80px 26px rgba(255, 170, 60, 0.24),
+    0 0 150px 50px rgba(255, 140, 40, 0.13);
+}
+
+/* 月亮镜头的远景太阳：地球视角下太阳在很远的地方，明显小于地球，辉光也相应收小 */
+.solar-sun-far {
+  left: 850px;
+  top: 55px;
+  width: 150px;
+  height: 150px;
+  box-shadow: 0 0 18px 6px rgba(255, 220, 120, 0.5),
+    0 0 50px 16px rgba(255, 170, 60, 0.22),
+    0 0 95px 34px rgba(255, 140, 40, 0.12);
+}
+
+/* 月亮镜头：远景太阳在右上，地球与月亮的暗面都朝左下（背对太阳） */
+.solar-scene-moon .solar-earth-night,
+.solar-scene-moon .solar-moon-night {
+  --night-rot: -40deg;
+}
+
+.solar-sun-center {
+  left: 385px;
+  top: 385px;
+  width: 230px;
+  height: 230px;
+}
+
+/* 太阳光芒：整层缓慢旋转，三角光芒交错变长变短 */
+.solar-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 200%;
+  height: 200%;
+  overflow: visible;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: solar-rays-turn calc(40s / var(--anim-speed, 1)) linear infinite;
+}
+
+.solar-ray {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+/* 奇偶光芒反相伸缩：一半变长时另一半变短，然后交换，避免整体一起呼吸 */
+.solar-ray-odd {
+  animation: solar-ray-long calc(3.2s / var(--anim-speed, 1)) ease-in-out infinite;
+}
+
+.solar-ray-even {
+  animation: solar-ray-short calc(3.2s / var(--anim-speed, 1)) ease-in-out infinite;
+}
+
+@keyframes solar-rays-turn {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes solar-ray-long {
+  0%,
+  100% {
+    transform: scaleY(1.22);
+  }
+  50% {
+    transform: scaleY(0.78);
+  }
+}
+
+@keyframes solar-ray-short {
+  0%,
+  100% {
+    transform: scaleY(0.78);
+  }
+  50% {
+    transform: scaleY(1.22);
+  }
+}
+
+/* 太阳笑脸 */
+.solar-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.solar-eye {
+  position: absolute;
+  top: 38%;
+  width: 7.2%;
+  height: 7.2%;
+  border-radius: 50%;
+  background: #6b3a12;
+  transform: translateX(-50%);
+}
+
+.solar-eye-l {
+  left: 38%;
+}
+
+.solar-eye-r {
+  left: 62%;
+}
+
+.solar-cheek {
+  position: absolute;
+  top: 53%;
+  width: 15%;
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 122, 86, 0.55) 0%,
+    rgba(255, 122, 86, 0.22) 48%,
+    rgba(255, 122, 86, 0) 72%
+  );
+  transform: translateX(-50%);
+}
+
+.solar-cheek-l {
+  left: 27%;
+}
+
+.solar-cheek-r {
+  left: 73%;
+}
+
+.solar-mouth {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 22%;
+  height: 9%;
+  border-bottom: clamp(2px, 0.9vmin, 5px) solid #6b3a12;
+  border-radius: 0 0 50% 50%;
+  transform: translateX(-50%);
+}
+
+/* 呼吸只动 transform：不能加 filter——CSS 滤镜会把巨大的光晕 box-shadow
+   裁剪到「元素边界 +10%」的矩形滤镜区域内，光晕被切出直边 */
+@keyframes solar-sun-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+/* ---------- 地球 ---------- */
+.solar-earth {
+  border-radius: 50%;
+  overflow: hidden;
+  background: #3f9be0;
+  box-shadow: 0 0 50px rgba(90, 170, 255, 0.26), 0 0 110px rgba(60, 130, 255, 0.12);
+}
+
+/* 大气边缘与球体暗角 */
+.solar-earth::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px rgba(165, 220, 255, 0.22),
+    inset 0 0 24px rgba(120, 190, 255, 0.28),
+    inset 0 0 18px rgba(3, 10, 30, 0.3);
+}
+
+.solar-earth-big {
+  left: 298px;
+  top: 398px;
+  width: 205px;
+  height: 205px;
+  box-shadow: 0 0 28px rgba(90, 170, 255, 0.26), 0 0 70px rgba(60, 130, 255, 0.12);
+}
+
+.solar-earth-mid {
+  left: 320px;
+  top: 340px;
+  width: 320px;
+  height: 320px;
+}
+
+.solar-earth-mini {
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+}
+
+/* 地图与云层横向滚动：图层宽 200%，两个半幅并排，滚半幅正好循环 */
+.solar-earth-map,
+.solar-earth-clouds {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 200%;
+  height: 100%;
+}
+
+.solar-earth-map {
+  animation: solar-earth-scroll calc(8s / var(--anim-speed, 1)) linear infinite;
+}
+
+.solar-earth-clouds {
+  opacity: 0.9;
+  animation: solar-cloud-scroll calc(14s / var(--anim-speed, 1)) linear infinite;
+}
+
+@keyframes solar-earth-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes solar-cloud-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* 北极海冰：柔和薄盖；南极已由真实冰盖路径（solar-ice-shapes）绘制，不再用白色圆顶。
+   双椭圆错位叠加避免对称白弧，透明度压低偏蓝，读作「极地冰」而不是镜头高光 */
+.solar-earth-ice {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+      ellipse 58% 9% at 50% 0%,
+      rgba(226, 240, 250, 0.5) 0 26%,
+      rgba(210, 232, 246, 0.2) 58%,
+      rgba(210, 232, 246, 0) 100%
+    ),
+    radial-gradient(
+      ellipse 38% 6% at 43% 0%,
+      rgba(238, 247, 255, 0.34) 0 36%,
+      rgba(238, 247, 255, 0) 100%
+    );
+}
+
+.solar-earth-shade,
+.solar-earth-night {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.solar-earth-shade {
+  background: radial-gradient(
+      circle at 68% 26%,
+      rgba(255, 255, 255, 0.34),
+      rgba(255, 255, 255, 0.08) 34%,
+      transparent 48%
+    ),
+    radial-gradient(circle at 50% 50%, transparent 56%, rgba(2, 8, 24, 0.32) 100%);
+}
+
+/* 朝着太阳（右侧）的一面是白天，左侧渐暗为黑夜；
+   暗面朝向由 --night-rot 控制（月亮镜头里转到 -40deg 背对右上的远景太阳） */
+.solar-earth-night {
+  background: linear-gradient(
+    90deg,
+    rgba(2, 6, 20, 0.9) 0%,
+    rgba(3, 9, 28, 0.82) 22%,
+    rgba(3, 9, 28, 0.6) 38%,
+    rgba(3, 9, 28, 0.24) 51%,
+    rgba(3, 9, 28, 0.06) 58%,
+    rgba(3, 9, 28, 0) 64%
+  );
+  box-shadow: inset 18px 0 30px -12px rgba(2, 6, 20, 0.8);
+  transform: rotate(var(--night-rot, 0deg));
+}
+
+/* 公转镜头里地球很小：让昼夜分界跟着公转角度转，暗面始终背对太阳 */
+.solar-earth-mini .solar-earth-shade,
+.solar-earth-mini .solar-earth-night {
+  transform: rotate(var(--night-rot, 90deg));
+}
+
+/* ---------- 月亮 ---------- */
+/* 真实 LRO 照片为主层，矢量月面兜底；球面明暗由 solar-moon-shade 叠加层负责
+   （inset box-shadow 会被子元素盖住，不起作用） */
+.solar-moon {
+  border-radius: 50%;
+  overflow: hidden;
+  background: #e3e2d8;
+  box-shadow: 0 0 22px rgba(220, 230, 255, 0.35),
+    0 0 55px rgba(200, 220, 255, 0.14);
+}
+
+.solar-moon-map,
+.solar-moon-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 月亮自转：潮汐锁定，自转周期 = 公转周期（月亮镜头 12s、公转镜头 2.5s）。
+   只转贴图层——昼夜与高光属于光照，不随星球本体旋转。 */
+.solar-moon-spin {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  animation: solar-moon-turn
+    calc(var(--moon-spin-dur, 12s) / var(--anim-speed, 1)) linear infinite;
+}
+
+.solar-moon-mid .solar-moon-spin {
+  --moon-spin-dur: 12s;
+}
+
+.solar-moon-mini .solar-moon-spin {
+  --moon-spin-dur: 2.5s;
+}
+
+@keyframes solar-moon-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.solar-moon-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+      circle at 62% 26%,
+      rgba(255, 255, 252, 0.28),
+      rgba(255, 255, 252, 0) 44%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      rgba(0, 0, 0, 0) 56%,
+      rgba(28, 31, 50, 0.42) 100%
+    );
+}
+
+/* 与地球同款的背光暗面：背向太阳一侧渐暗为黑夜 */
+.solar-moon-night {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(2, 6, 20, 0.9) 0%,
+    rgba(3, 9, 28, 0.82) 22%,
+    rgba(3, 9, 28, 0.6) 38%,
+    rgba(3, 9, 28, 0.24) 51%,
+    rgba(3, 9, 28, 0.06) 58%,
+    rgba(3, 9, 28, 0) 64%
+  );
+  box-shadow: inset 18px 0 30px -12px rgba(2, 6, 20, 0.8);
+  transform: rotate(var(--night-rot, 0deg));
+}
+
+.solar-moon-mid {
+  left: 50%;
+  top: 50%;
+  width: 86px;
+  height: 86px;
+  transform: translate(-50%, -50%);
+}
+
+.solar-moon-mini {
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- 轨道 ---------- */
+.solar-orbit-plane {
+  position: absolute;
+  transform: rotate(-16deg);
+}
+
+.solar-plane-moon {
+  left: 130px;
+  top: 280px;
+  width: 700px;
+  height: 440px;
+}
+
+.solar-plane-year {
+  left: 90px;
+  top: 220px;
+  width: 820px;
+  height: 560px;
+  transform: rotate(-14deg);
+}
+
+.solar-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px dashed rgba(160, 200, 255, 0.28);
+}
+
+.solar-ring-year {
+  border-color: rgba(190, 220, 255, 0.32);
+}
+
+.solar-moon-orbit,
+.solar-year-orbit {
+  position: absolute;
+  inset: 0;
+}
+
+.solar-moon-orbit-mini {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 160px;
+  height: 160px;
+  margin: -80px 0 0 -80px;
+}
+
+/* 公转镜头里地球身边的小轨道：让月亮绕地运动有明确的路径可看 */
+.solar-ring-mini {
+  left: 0;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  width: 160px;
+  height: 160px;
+  margin: -80px 0 0 -80px;
+  border-width: 2px;
+  border-color: rgba(170, 205, 255, 0.42);
+}
+
+/* 地球带着月亮沿公转轨道移动；坐标由 activity.js 的 updateOrbits() 实时写入 */
+.solar-earth-system {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+
+/* 轨道上的 12 个「月份」光点 */
+.solar-month-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.solar-month-dots i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: rgba(255, 236, 180, 0.65);
+  box-shadow: 0 0 8px rgba(255, 220, 140, 0.45);
+}
+
+/* ---------- 点击星球的名称标注（电商标注样式） ----------
+   点击星球时弹出标签牌，一枚闪烁的亮点贴在牌边，虚线把亮点和星球连起来；
+   随星球移动逐帧跟随 */
+.solar-callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+.solar-callout.is-show {
+  opacity: 1;
+}
+
+/* 标签牌：深蓝玻璃质感圆角牌面，出现时轻轻弹出 */
+.solar-callout-chip {
+  position: absolute;
+  padding: 7px 22px;
+  border-radius: 10px;
+  background: linear-gradient(
+    165deg,
+    rgba(36, 60, 112, 0.94) 0%,
+    rgba(12, 24, 52, 0.92) 100%
+  );
+  border: 1.5px solid rgba(165, 205, 255, 0.55);
+  box-shadow: 0 6px 20px rgba(2, 8, 24, 0.5), 0 2px 8px rgba(2, 8, 24, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #f4f8ff;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 6px rgba(120, 180, 255, 0.35);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.solar-callout.is-show .solar-callout-chip {
+  animation: solar-callout-pop 0.34s cubic-bezier(0.2, 0.75, 0.35, 1.25) both;
+}
+
+@keyframes solar-callout-pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+/* 贴在标签牌边缘的发光亮点：像吊牌的挂灯，缓慢闪烁 */
+.solar-callout-dot {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 34% 30%,
+    #fffef0 0 22%,
+    #ffd977 58%,
+    #ffab2e 100%
+  );
+  box-shadow: 0 0 6px 2px rgba(255, 214, 110, 0.85),
+    0 0 16px 6px rgba(255, 176, 60, 0.4);
+  transform: translate(-50%, -50%);
+  animation: solar-callout-blink 1.7s ease-in-out infinite;
+}
+
+@keyframes solar-callout-blink {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: translate(-50%, -50%) scale(0.78);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+
+.solar-callout-line {
+  position: absolute;
+  height: 0;
+  border-top: 2.5px dashed rgba(190, 214, 255, 0.7);
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solar-callout-dot,
+  .solar-callout.is-show .solar-callout-chip {
+    animation: none;
+  }
+}
+
+/* ---------- 信息面板 ---------- */
+.solar-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.solar-levels button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 2px solid rgba(170, 200, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d7e5ff;
+  font-family: inherit;
+  font-size: calc(clamp(14px, 2.9vmin, 18px) * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.solar-levels button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.solar-levels button:active {
+  transform: scale(0.97);
+}
+
+.solar-levels button.is-active {
+  background: linear-gradient(135deg, #ffe6a0, #ffb44d);
+  border-color: #ffedc2;
+  color: #553008;
+  box-shadow: 0 6px 18px rgba(255, 170, 60, 0.28);
+}
+
+.solar-level-ico {
+  font-size: 1.15em;
+  line-height: 1;
+}
+
+.solar-caption {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(9, 20, 46, 0.6);
+  border: 1px solid rgba(150, 190, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.solar-caption-title {
+  margin-bottom: 6px;
+  font-size: calc(clamp(15px, 3.1vmin, 19px) * var(--fs));
+  font-weight: 700;
+  color: #ffe4a3;
+}
+
+.solar-caption-text {
+  font-size: calc(clamp(14px, 2.9vmin, 18px) * var(--fs));
+  line-height: 1.65;
+  color: #e6efff;
+}
+
+.solar-hint {
+  font-size: calc(clamp(12px, 2.4vmin, 15px) * var(--fs));
+  line-height: 1.5;
+  color: rgba(198, 214, 240, 0.7);
+  text-align: center;
+}
+
+/* ---------- 手机竖屏：面板移到底部 ---------- */
+@media (orientation: portrait) {
+  /* 用 grid 明确划分「舞台占剩余空间 / 面板按内容高度」，避免窄屏下面板被挤出屏幕 */
+  .solar-main {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    flex-direction: column;
+  }
+
+  .solar-panel {
+    width: 100%;
+    flex: none;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 6px clamp(14px, 4vw, 22px) calc(14px + env(safe-area-inset-bottom));
+    overflow: visible;
+  }
+
+  .solar-levels {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .solar-levels button {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    padding: 7px 4px;
+    gap: 2px;
+    font-size: calc(clamp(12px, 3.3vw, 15px) * var(--fs));
+  }
+
+  .solar-caption {
+    padding: 9px 12px;
+    /* 固定高度：文字多少都不撑大面板，避免舞台被压缩导致星球位置变化 */
+    height: clamp(88px, 13vh, 120px);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .solar-caption-title {
+    margin-bottom: 4px;
+    flex: 0 0 auto;
+  }
+
+  .solar-caption-text {
+    line-height: 1.55;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .solar-caption-text::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* 窄屏时把太阳完整收进画面，避免被右侧边缘裁掉 */
+  .solar-earth-big {
+    left: 193px;
+    top: 398px;
+    width: 205px;
+    height: 205px;
+  }
+
+  .solar-sun-spin {
+    left: 600px;
+    top: 300px;
+    width: 320px;
+    height: 320px;
+  }
+
+  .solar-sun-far {
+    left: 760px;
+    top: 45px;
+  }
+
+  .solar-hint {
+    display: none;
+  }
+
+  .solar-title {
+    font-size: calc(clamp(15px, 4.2vmin, 20px) * var(--fs));
+    letter-spacing: 0.02em;
+  }
+}
+
+/* ---------- 矮横屏：收紧上下留白 ---------- */
+@media (max-height: 560px) and (orientation: landscape) {
+  .solar-topbar {
+    padding-top: 6px;
+    padding-bottom: 0;
+  }
+
+  .solar-panel {
+    gap: 8px;
+    padding-bottom: 10px;
+  }
+
+  .solar-levels button {
+    padding: 8px 12px;
+  }
+
+  .solar-caption {
+    padding: 10px 12px;
+  }
+
+  .solar-hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solar-scene,
+  .solar-scene * {
+    animation: none !important;
+  }
+}

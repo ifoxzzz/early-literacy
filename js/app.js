@@ -1367,6 +1367,10 @@
           deferAudio: !!opts.deferAudio,
           // 练习集满宝石后由活动发放的神秘礼物名称，避免两端各写一份字符串
           mysteryGiftName: MYSTERY_GIFT_NAME,
+          // 复用全局资源加载进度框：活动可自行决定加载哪些资源
+          showLoading,
+          hideLoading,
+          updateLoading,
         });
         return true;
       } catch (e) {

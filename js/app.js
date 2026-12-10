@@ -1337,7 +1337,25 @@
     if (!item || item.comingSoon || activityLoading) return Promise.resolve(false);
     activityLoading = id;
     activeActivityId = id; // 记下当前活动，恢复时可直接回到这个活动页
-    views.activity.innerHTML = '<p class="activity-loading">小课堂马上就来…</p>';
+    // 加载占位页：复用入口的小风车（四色扇叶自转），下方配文字与不确定进度条；
+    // 活动资源就绪后整块被 mount 的场景替换，失败则换成纯文字错误页
+    views.activity.innerHTML = `
+      <div class="activity-boot" role="status" aria-live="polite">
+        <div class="activity-boot-art" aria-hidden="true">
+          <svg viewBox="0 0 64 64" focusable="false">
+            <circle cx="32" cy="32" r="27" fill="#fffdf5" stroke="#e6c68f" stroke-width="2"></circle>
+            <g class="blades">
+              <path d="M32 32 L32 9 Q45 12 45 22 Q45 30 32 32 Z" fill="#f2a541"></path>
+              <path d="M32 32 L55 32 Q52 45 42 45 Q34 45 32 32 Z" fill="#63b7a3"></path>
+              <path d="M32 32 L32 55 Q19 52 19 42 Q19 34 32 32 Z" fill="#7fb3e8"></path>
+              <path d="M32 32 L9 32 Q12 19 22 19 Q30 19 32 32 Z" fill="#ef8f8f"></path>
+            </g>
+            <circle cx="32" cy="32" r="4.5" fill="#fff3dc" stroke="#d9a566" stroke-width="2"></circle>
+          </svg>
+        </div>
+        <p class="activity-boot-text">小课堂马上就来…</p>
+        <span class="activity-boot-bar" aria-hidden="true"><i></i></span>
+      </div>`;
     show("activity");
     const ver = window.APP_VERSION || "";
     const ready = Promise.all([

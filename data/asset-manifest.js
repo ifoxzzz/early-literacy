@@ -611,6 +611,7 @@ window.ASSET_HASH = {
   "gifts/T%E6%81%A4.mp3": "1d358d66fa",
   "images/about/avatar.jpg": "9f72ae6b28",
   "images/about/avatar_small.jpg": "0de689c338",
+  "images/solar/earth-clouds.png": "c8ce716f24",
   "images/solar/earth-map.png": "b95e996457",
   "images/solar/moon-lroc.jpg": "b246064f21",
   "note/%E4%B8%80_yi1.mp3": "d617224282",

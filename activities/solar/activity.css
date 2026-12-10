@@ -528,8 +528,7 @@
 /* 球面贴图：外层 svg 铺满圆形；内部按纬度分成若干条带（每个条带是一个嵌套 svg，
    只显示该纬度段的地图），条带越靠两极越窄越矮，实现「中间撑开、边缘压扁」的球面感。
    条带内并排两幅地图横向滚动，滚一整圈（400 用户单位）正好循环。 */
-.solar-earth-map,
-.solar-earth-clouds {
+.solar-earth-map {
   position: absolute;
   left: 0;
   top: 0;
@@ -537,18 +536,12 @@
   height: 100%;
 }
 
-/* 自转轴倾斜约 23.4°（真实地球）：只旋转贴图、云层与极地冰盖，
+/* 自转轴倾斜约 23.4°（真实地球）：只旋转贴图与极地冰盖，
    昼夜明暗仍由太阳方向决定，不随轴倾斜 */
 .solar-earth-map,
-.solar-earth-clouds,
 .solar-earth-ice {
   transform: rotate(23.4deg);
   transform-origin: 50% 50%;
-}
-
-/* 云层单独一层平面叠加：条带里重复做高斯模糊会明显拖慢渲染 */
-.solar-earth-clouds {
-  opacity: 0.9;
 }
 
 .solar-earth-scroll {
@@ -556,7 +549,9 @@
 }
 
 .solar-cloud-scroll {
-  animation: solar-cloud-scroll calc(14s / var(--anim-speed, 1)) linear infinite;
+  opacity: 0.9;
+  /* 云随地球一起自转，相对地表的漂移只来自风，应只比陆地略慢（约 6%），不能慢太多 */
+  animation: solar-cloud-scroll calc(8.5s / var(--anim-speed, 1)) linear infinite;
 }
 
 @keyframes solar-earth-scroll {

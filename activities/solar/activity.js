@@ -106,13 +106,26 @@
     return Resource.url(`assets/${rel}?h=${ver}`);
   }
 
-  // 球面贴图：把等距圆柱地图按经度切成竖条，每条按球面正交投影 R·sin(经度) 定位并缩窄，
-  // 于是正对观察者的中间部分被撑开、左右边沿被压扁，近似真实球面。
-  // 每条是一个嵌套 <svg>，viewBox 只取该经度段的地图区域，内部一张位图横向滚动
-  // （滚动单位 400 = 一整圈经度，所有条同步，内容不错位；屏幕速度由条宽决定，边缘自然变慢）。
-  function earthStrips(cls) {
-    const mapUrl = earthMapUrl();
+  // 云层贴图位图：真实气象云图（Solar System Scope 2K Earth Clouds，CC BY 4.0），
+  // 已转成透明底白云并拉伸成与地图一致的 800×400 两幅画布。
+  function earthCloudUrl() {
+    const rel = "images/solar/earth-clouds.png";
+    const ver =
+      (typeof Resource !== "undefined" && Resource.hash && Resource.hash(rel)) ||
+      window.APP_VERSION ||
+      "1";
+    return Resource.url(`assets/${rel}?h=${ver}`);
+  }
+
+  // 球面条带：把等距圆柱贴图按经度切成竖条，每条按球面正交投影 R·sin(经度) 定位并缩窄，
+  // 正面被撑开、左右边沿被压扁。条带内并排两幅贴图横向滚动（滚动 400 单位 = 一整圈经度，
+  // 各条同步，内容不错位；屏幕速度由条宽决定，边缘自然变慢）。
+  // 地图与云层放在同一条带、同一坐标系里：两者的屏幕移动速度天然一致
+  // （云层若用整幅平面，中间区域会因缺少球面放大而明显慢于陆地）。
+  function earthSphere(cls) {
     const R = 200;
+    const mapUrl = earthMapUrl();
+    const cloudUrl = earthCloudUrl();
     // 小地球尺寸很小，减少竖条数以省渲染开销
     const N = /mini/.test(cls) ? 12 : /mid/.test(cls) ? 18 : 24;
     let out = "";
@@ -121,7 +134,7 @@
       const l2 = -Math.PI / 2 + ((j + 1) / N) * Math.PI; // 右界经度
       const xL = 200 + R * Math.sin(l1);
       const w = R * (Math.sin(l2) - Math.sin(l1));
-      // 可见半球 180° 对应等距圆柱地图 200 宽（整幅 400 = 360°）
+      // 可见半球 180° 对应等距圆柱贴图 200 宽（整幅 400 = 360°）
       const u1 = ((l1 + Math.PI / 2) / Math.PI) * 200;
       const du = ((l2 - l1) / Math.PI) * 200;
       out +=
@@ -130,6 +143,7 @@
         )}" height="400" viewBox="0 0 ${du.toFixed(3)} 400" preserveAspectRatio="none" overflow="hidden">` +
         `<g transform="translate(${(-u1).toFixed(2)} 0)">` +
         `<g class="solar-earth-scroll"><image href="${mapUrl}" width="800" height="400" preserveAspectRatio="none"></image></g>` +
+        `<g class="solar-cloud-scroll"><image href="${cloudUrl}" width="800" height="400" preserveAspectRatio="none"></image></g>` +
         `</g></svg>`;
     }
     return out;
@@ -139,13 +153,7 @@
     return `
       <button type="button" class="solar-hit solar-earth ${cls}" data-speak="earth" aria-label="地球">
         <svg class="solar-earth-map" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
-          ${earthStrips(cls)}
-        </svg>
-        <svg class="solar-earth-clouds" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true">
-          <g class="solar-cloud-scroll">
-            <use href="#solar-clouds" width="400" height="400"></use>
-            <use href="#solar-clouds" x="400" width="400" height="400"></use>
-          </g>
+          ${earthSphere(cls)}
         </svg>
         <span class="solar-earth-ice"></span>
         <span class="solar-earth-shade"></span>

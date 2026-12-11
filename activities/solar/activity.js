@@ -91,7 +91,9 @@
   // 用户手动暂停（页面切后台是另一种暂停）；动画速度倍率，CSS 动画与轨道运算共用
   let userPaused = false;
   let animSpeed = 1;
-  const ANIM_SPEEDS = [1, 2, 0.5];
+  // 速度循环：1× → 2× → 4× → ½× → ¼× → 1×（先加速再逐级放慢）
+  const ANIM_SPEEDS = [1, 2, 4, 0.5, 0.25];
+  const SPEED_LABELS = { 4: "4×", 2: "2×", 1: "1×", 0.5: "½×", 0.25: "¼×" };
 
   // 地球贴图：同一张 400×400 世界地图并排画两遍，滚动半屏后正好接回起点，循环无跳变。
   // 地图为 Natural Earth 真实海岸线（gen_world_map_svg.py 生成），接缝在太平洋，跨缝陆地由 ±400 复制补全。
@@ -532,6 +534,8 @@
     audioSet = new Set(window.SOLAR_AUDIO || []);
     level = "spin";
     clearTransition();
+    // 挂载期间给宿主加深色底，避免镜头切换时露出页面米白背景（见 activity.css）
+    container.classList.add("solar-host");
 
     container.innerHTML = `
       <div class="solar-stage" data-level="spin">
@@ -932,7 +936,15 @@
         <header class="solar-topbar">
           <button type="button" class="solar-back">返回</button>
           <button type="button" class="solar-speed" aria-label="动画速度 1 倍，点击切换">1×</button>
-          <button type="button" class="solar-pause" aria-label="暂停画面">⏸</button>
+          <button type="button" class="solar-pause" aria-label="暂停画面">
+            <svg class="solar-pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <g class="solar-icon-pause">
+                <rect x="7.2" y="5" width="3.6" height="14" rx="1.8"></rect>
+                <rect x="13.2" y="5" width="3.6" height="14" rx="1.8"></rect>
+              </g>
+              <path class="solar-icon-play" d="M8.5 5.8 18.5 12 8.5 18.2 Z"></path>
+            </svg>
+          </button>
           <button type="button" class="solar-replay" aria-label="再听一遍">🔊</button>
         </header>
 
@@ -1036,19 +1048,20 @@
       speedBtn.hidden = true;
       pauseBtn.hidden = true;
     }
-    // 速度循环切换：1× → 2× → ½× → 1×；轨道运算与 CSS 动画同用 --anim-speed，保持同步
+    // 速度循环切换：1× → 2× → 4× → ½× → ¼× → 1×；轨道运算与 CSS 动画同用 --anim-speed，保持同步
     speedBtn.addEventListener("click", () => {
       const next =
         ANIM_SPEEDS[(ANIM_SPEEDS.indexOf(animSpeed) + 1) % ANIM_SPEEDS.length];
       animSpeed = next;
       if (stage) stage.style.setProperty("--anim-speed", String(next));
-      speedBtn.textContent = next === 0.5 ? "½×" : `${next}×`;
+      speedBtn.textContent = SPEED_LABELS[next];
       speedBtn.setAttribute("aria-label", `动画速度 ${next} 倍，点击切换`);
     });
     pauseBtn.addEventListener("click", () => {
       userPaused = !userPaused;
       applyPause();
-      pauseBtn.textContent = userPaused ? "▶" : "⏸";
+      // 图标用自绘 SVG 切换（暂停两根竖条 / 继续三角），不再依赖平台 emoji 字形
+      pauseBtn.classList.toggle("is-play", userPaused);
       pauseBtn.setAttribute("aria-label", userPaused ? "继续播放" : "暂停画面");
     });
     levelBtns.forEach((btn) => {
@@ -1127,6 +1140,8 @@
   function unmount() {
     // 若用户在资源加载过程中返回，确保进度框被收起
     if (host && typeof host.hideLoading === "function") host.hideLoading();
+    // 移除宿主深色底，方便下次进入时先显示奶油色加载页
+    if (root && root.parentElement) root.parentElement.classList.remove("solar-host");
     clearTransition();
     stopOrbitLoop();
     document.removeEventListener("visibilitychange", onVisibility);

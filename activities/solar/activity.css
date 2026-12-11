@@ -8,6 +8,13 @@
   overflow: hidden;
 }
 
+/* 活动挂载期间给宿主铺一层深空底色（卸载时由 activity.js 移除该类）：
+   快速切换镜头时若某个合成层短暂来不及重绘，露出来的是深色而不是页面的
+   米白背景（body 为 #fdf6e9），避免出现白色闪屏。 */
+#view-activity.activity-view.solar-host {
+  background-color: #050b1c;
+}
+
 .solar-stage {
   position: relative;
   width: 100%;
@@ -163,6 +170,26 @@
   font-size: calc(clamp(13px, 2.6vmin, 16px) * var(--fs));
   font-weight: 700;
   letter-spacing: -0.03em;
+}
+
+/* 暂停/继续图标自绘：手机等平台会把 ⏸/▶ 渲染成带背景圈的 emoji，改用 SVG 后各端一致 */
+.solar-pause-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.solar-pause .solar-icon-play {
+  visibility: hidden;
+}
+
+.solar-pause.is-play .solar-icon-pause {
+  visibility: hidden;
+}
+
+.solar-pause.is-play .solar-icon-play {
+  visibility: visible;
 }
 
 /* 顶栏没有标题后，用 auto 外边距把右侧的速度/暂停/重播按钮推到最右边 */

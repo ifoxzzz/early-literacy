@@ -246,6 +246,122 @@
   color: #b09a7d;
 }
 
+/* 加载占位页：和入口同一只小风车（奶油圆底 + 四色扇叶），
+   转得快一些表示正在加载，下方配一条不确定进度条，久等也不枯燥 */
+.activity-boot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  animation: activity-boot-in 0.45s ease-out both;
+}
+
+.activity-boot-art {
+  position: relative;
+  width: clamp(84px, 18vmin, 112px);
+  height: clamp(84px, 18vmin, 112px);
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 8px 16px rgba(200, 150, 70, 0.18));
+}
+
+/* 风车背后的暖白光晕，缓慢呼吸，把视线聚到风车上 */
+.activity-boot-art::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 253, 245, 0.95),
+    rgba(255, 250, 235, 0) 70%
+  );
+  animation: activity-boot-glow 2.6s ease-in-out infinite;
+}
+
+.activity-boot-art svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  /* 整只风车绕中心旋转：用 HTML 元素的 transform 动画，比 SVG 内 <g> 的
+     transform-box 兼容性更好（旧版 WebView 也能转），转速比入口更快，传达“正在准备” */
+  transform-origin: 50% 50%;
+  animation: activity-pinwheel-spin 3s linear infinite;
+  will-change: transform;
+}
+
+.activity-boot-text {
+  margin: 0;
+  font-size: calc(clamp(18px, 4vmin, 24px) * var(--fs));
+  color: #a08a6c;
+  letter-spacing: 0.04em;
+  animation: activity-boot-breathe 2.2s ease-in-out infinite;
+}
+
+/* 不确定进度条：整条跑道 + 一段四色渐变来回滑动 */
+.activity-boot-bar {
+  display: block;
+  width: clamp(120px, 30vmin, 172px);
+  height: 6px;
+  border-radius: 999px;
+  background: #f1e4cd;
+  overflow: hidden;
+}
+
+.activity-boot-bar i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f2a541, #63b7a3, #7fb3e8, #ef8f8f);
+  animation: activity-boot-run 1.5s ease-in-out infinite;
+}
+
+@keyframes activity-boot-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes activity-boot-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes activity-boot-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes activity-boot-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
 .activity-error {
   display: flex;
   flex-direction: column;
@@ -260,5 +376,18 @@
 
   .activity-card {
     transition: none;
+  }
+
+  /* 加载页保留静态风车，停止旋转、呼吸与进度滑动 */
+  .activity-boot,
+  .activity-boot-art::before,
+  .activity-boot-art svg,
+  .activity-boot-text,
+  .activity-boot-bar i {
+    animation: none;
+  }
+
+  .activity-boot-bar i {
+    width: 100%;
   }
 }

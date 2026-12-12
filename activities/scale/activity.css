@@ -1,0 +1,1258 @@
+/* 趣味小课堂：认识天平
+   所有类名统一加 scale- 前缀，只在本活动挂载期间生效。 */
+
+#view-activity.activity-view {
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.scale-stage {
+  --plate-h: clamp(20px, 3.6vmin, 28px);
+  --weight-u: clamp(23px, 5.2vmin, 38px);
+  --mint: #6fc3ac;
+  --mint-dark: #4c9d88;
+  --wood-line: #b47a3c;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: #7a5a2e;
+  background:
+    radial-gradient(42% 30% at 92% 6%, rgba(255, 218, 143, 0.35), transparent 70%),
+    radial-gradient(46% 32% at 6% 18%, rgba(170, 226, 211, 0.28), transparent 72%),
+    radial-gradient(120% 70% at 50% -12%, #fffdf7 0%, rgba(255, 253, 247, 0) 62%),
+    linear-gradient(180deg, #fdf7ea 0%, #f8edd8 58%, #f2e2c6 100%);
+}
+
+/* 淡淡的圆点桌布纹理，避免大面积纯色发闷 */
+.scale-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(214, 170, 104, 0.16) 1px, transparent 1px);
+  background-size: 18px 18px;
+  opacity: 0.55;
+}
+
+/* ---------- 顶栏 ---------- */
+.scale-topbar {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) clamp(12px, 3.5vw, 24px) 0;
+}
+
+.scale-back,
+.scale-help {
+  border: 2px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.92);
+  color: #8a6a3e;
+  padding: 6px 16px;
+  font-family: inherit;
+  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
+  font-weight: 600;
+  box-shadow: 0 2px 0 #e8c896;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+/* 天平下方的那块空间：按钮在此基础上再上移自身高度的 3 倍 */
+.scale-help-bar {
+  position: relative;
+  z-index: 8; /* 按钮移到天平画层上方后，仍要压住画层接收点击 */
+  flex: 0 0 clamp(56px, 9%, 100px);
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 百分比 translateY 以按钮自身高度为基准，-300% 即上移 3 个按钮高度 */
+.scale-help {
+  align-self: center;
+  flex: none;
+  margin: 0;
+  transform: translateY(-300%);
+  border-color: #f0c98a;
+  background: linear-gradient(180deg, #fff4d8, #ffe6b0);
+  color: #8a5a1e;
+  box-shadow: 0 2px 0 #e2b46b;
+}
+
+.scale-back:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.scale-help:active:not(:disabled) {
+  transform: translateY(calc(-300% + 2px));
+  box-shadow: none;
+}
+
+.scale-help:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: translateY(-300%);
+  box-shadow: 0 2px 0 #e2b46b;
+}
+
+/* ---------- 提示语 ---------- */
+.scale-hint {
+  position: relative;
+  z-index: 14;
+  flex: none;
+  /* 效仿「认识闹钟」的底部提示：窗口底部居中的胶囊背景框 */
+  margin: 0 auto calc(12px + env(safe-area-inset-bottom));
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2px 8px rgba(130, 85, 35, 0.08);
+  max-width: 92%;
+  text-align: center;
+  color: #7f7358;
+  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
+  transition: color 0.25s ease;
+}
+
+.scale-hint.is-ok {
+  color: #3f8c7a;
+  font-weight: 700;
+}
+
+/* ---------- 主区域 ---------- */
+.scale-main {
+  position: relative;
+  z-index: 5;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.4vh, 12px);
+  padding: 2px clamp(10px, 3vw, 24px); /* 底部间距由 .scale-hint 的 margin 提供 */
+}
+
+.scale-board {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.scale-frame {
+  --pivot-y: 58%; /* 短支柱造型的支点高度，与 layoutPans() 的 h*0.58 对应 */
+  position: relative;
+  z-index: 1;
+  width: min(100%, 760px);
+  height: 100%;
+  max-height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ---------- 天平本体 ----------
+   紫色卡通造型：葫芦支柱 + 半圆拱底座合画在一幅 SVG（.scale-stand）里，
+   支点在 SVG 的 (100,30)。用 translate(-50%, -30/220) 把这个点对准天平支点
+   （frame 的 50%, --pivot-y），底座与支柱的相对位置因此永远固定，无需随尺寸重算。 */
+.scale-stand {
+  position: absolute;
+  left: 50%;
+  top: var(--pivot-y, 58%);
+  /* 杆身压短到约三分之一，但柱头/底座大小不变：viewBox 200×120，高度按同一单位比例换算 */
+  height: 31.64%;
+  aspect-ratio: 200 / 120;
+  transform: translate(-50%, -25%); /* 30/120：让 SVG 支点对准元素支点 */
+  z-index: 3;
+  pointer-events: none;
+}
+
+.scale-stand svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 支点轴帽：深紫同心圆，像一颗圆轴钉在葫芦柱头上 */
+.scale-pivot {
+  position: absolute;
+  left: 50%;
+  top: var(--pivot-y, 58%);
+  width: clamp(30px, 5.4vmin, 44px);
+  height: clamp(30px, 5.4vmin, 44px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #5c3d6b 0 20%, #c9a2d8 21% 36%, #8a5f9a 37% 62%, #6f4c7c 63% 100%);
+  box-shadow: 0 3px 8px rgba(90, 55, 110, 0.3), inset 0 2px 3px rgba(255, 255, 255, 0.35);
+  z-index: 6;
+}
+
+/* 直平衡杆：深紫渐变圆角杆 + 两端小圆珠，杆端直接托住托盘（无吊绳）。
+   SVG viewBox 关于原点对称，元素几何中心就是支点，旋转逻辑不变；
+   杆中心线过支点轴心（杆端 (±100,0)），托盘始终贴在杆端 */
+.scale-beam {
+  position: absolute;
+  left: 50%;
+  top: var(--pivot-y, 58%);
+  width: var(--beam-len, 60%);
+  height: calc(var(--beam-len, 60%) * 0.6);
+  transform: translate(-50%, -50%) rotate(var(--tilt, 0deg));
+  transform-origin: 50% 50%;
+  z-index: 2; /* 从葫芦柱头后面穿过 */
+  pointer-events: none;
+}
+
+.scale-beam svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ---------- 托盘 ---------- */
+.scale-pan {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--pan-w, 120px);
+  height: var(--plate-h, 40px);
+  transform: translate(var(--pan-x, 50%), var(--pan-y, 34%)) translateX(-50%);
+  z-index: 5;
+}
+
+.scale-pan-body {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%; /* 绕碗底中心晃，碗底始终贴在弯臂端点上 */
+}
+
+/* 水果落盘时托盘像被砸了一下，围着吊点晃两下 */
+.scale-pan-body.is-shaking {
+  animation: scale-pan-shake 0.58s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes scale-pan-shake {
+  0% {
+    transform: translateY(0) rotate(0);
+  }
+  15% {
+    transform: translateY(5px) rotate(2deg);
+  }
+  30% {
+    transform: translateY(-4px) rotate(-1.6deg);
+  }
+  46% {
+    transform: translateY(3px) rotate(1.1deg);
+  }
+  62% {
+    transform: translateY(-2px) rotate(-0.7deg);
+  }
+  78% {
+    transform: translateY(1px) rotate(0.3deg);
+  }
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+}
+
+/* 首次定位完成后再开启动画，避免挂载瞬间托盘从左上角滑入 */
+.scale-frame.is-ready .scale-beam,
+.scale-frame.is-ready .scale-pan {
+  transition: transform 0.55s cubic-bezier(0.3, 1.15, 0.55, 1);
+}
+
+/* 底座表盘指针：绕表盘轴心旋转，节奏与横梁一致 */
+#scale-dial-needle {
+  transform-origin: 100px 104px;
+}
+
+.scale-frame.is-ready #scale-dial-needle {
+  transition: transform 0.55s cubic-bezier(0.3, 1.15, 0.55, 1);
+}
+
+/* 浅紫扁托盘：盘底圆润，正好坐在弯臂端点上 */
+.scale-plate {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--plate-h, 40px);
+  border-radius: 4px 4px 50% 50% / 3px 3px 100% 100%;
+  background: linear-gradient(180deg, #dcb9e6 0%, #c89ed6 45%, #a87dbb 100%);
+  box-shadow: 0 6px 12px rgba(120, 80, 145, 0.22),
+    inset 0 -4px 0 rgba(90, 55, 110, 0.1);
+}
+
+/* 盘口的一圈浅紫亮边 */
+.scale-plate::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #efd9f4, #dcb9e6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* 盘上物品 / 砝码：贴着碗口向上堆，宽度略超出碗口。
+   wrap-reverse 让后放的砝码/水果叠在上方，而不是换行压到已有物品下面；
+   align-items: flex-start 在 wrap-reverse 下是视觉底边对齐，
+   同一行物品不论大小都站在同一条线上，整行底边又咬住容器底，位置稳定 */
+.scale-load {
+  position: absolute;
+  left: 50%;
+  /* 物品底边落在盘口下方约 3px，只轻轻坐进盘里，不遮住砝码上的数字 */
+  bottom: calc(var(--plate-h, 40px) - 3px);
+  width: 120%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(1px, 0.4vmin, 3px);
+  min-height: 1px;
+}
+
+/* 排与排之间重叠：下排物品用负的上边距把上一行拽下来，上排就坐进下排身上。
+   只动上边距，底排的底边锚定不受影响 */
+.scale-load .scale-item {
+  margin-top: -10px;
+}
+
+.scale-load .scale-weight {
+  margin-top: -9px;
+}
+
+.scale-item {
+  position: relative;
+  display: inline-block;
+  cursor: pointer; /* 点击摇晃并介绍水果 */
+  font-size: calc(clamp(22px, 5.4vmin, 40px) * var(--m, 1)); /* --m 按水果重量缩放 */
+  line-height: 1;
+  filter: drop-shadow(0 3px 2px rgba(120, 80, 30, 0.18));
+  transform: rotate(var(--r, 0deg));
+}
+
+/* 点击水果：绕自身基础倾角左右摇晃几下（规则本体在 is-dropping 之后定义） */
+
+@keyframes scale-item-wobble {
+  0%,
+  100% {
+    transform: rotate(var(--r, 0deg));
+  }
+  20% {
+    transform: rotate(calc(var(--r, 0deg) - 11deg));
+  }
+  40% {
+    transform: rotate(calc(var(--r, 0deg) + 9deg));
+  }
+  60% {
+    transform: rotate(calc(var(--r, 0deg) - 6deg));
+  }
+  80% {
+    transform: rotate(calc(var(--r, 0deg) + 4deg));
+  }
+}
+
+/* 点击水果头顶冒出的名称气泡：挂在不旋转的托盘层上，始终水平；毛玻璃半透明 */
+.scale-item-pop {
+  position: absolute;
+  z-index: 5;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.58);
+  backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  color: #6b4879;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 14px rgba(107, 72, 121, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  font-style: normal;
+  font-size: calc(clamp(12px, 2.6vmin, 15px) * var(--fs));
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  /* left/top 由 JS 按水果位置写入，这里只负责居中并悬在水果上方 */
+  transform: translate(-50%, -100%);
+  animation: scale-item-pop 1.6s ease both;
+}
+
+/* 气泡的小尾巴指向水果，与框体一致的半透明质感 */
+.scale-item-pop::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 4px);
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  background: rgba(255, 253, 246, 0.58);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.65);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.65);
+  transform: rotate(45deg);
+}
+
+@keyframes scale-item-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -100%) translateY(6px) scale(0.7);
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -100%) translateY(0) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -100%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -100%) translateY(-6px) scale(0.9);
+  }
+}
+
+/* 开场水果从高处落下，落地后轻轻弹一下 */
+.scale-item.is-dropping {
+  animation: scale-item-drop 0.46s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+/* 摇晃规则必须放在 is-dropping 之后，否则会被落下动画覆盖而看不见晃动 */
+.scale-item.is-wobbling {
+  animation: scale-item-wobble 0.6s ease-in-out;
+}
+
+@keyframes scale-item-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-105px) scale(1.15) rotate(var(--r, 0deg));
+  }
+  10% {
+    opacity: 1;
+  }
+  58% {
+    transform: translateY(3px) scale(1) rotate(var(--r, 0deg));
+  }
+  72% {
+    transform: translateY(-8px) scale(1.02) rotate(var(--r, 0deg));
+  }
+  84% {
+    transform: translateY(2px) scale(1) rotate(var(--r, 0deg));
+  }
+  100% {
+    transform: translateY(0) scale(1) rotate(var(--r, 0deg));
+  }
+}
+
+/* 中心提示气泡：支点正上方居中，每次重量变化弹出（偏轻/偏重/平衡） */
+.scale-badge {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--pivot-y, 58%) - 64px);
+  z-index: 7;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #7fd0ba, #4fa38f);
+  color: #fff;
+  font-size: calc(clamp(13px, 2.9vmin, 17px) * var(--fs));
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 #357a68, 0 6px 16px rgba(60, 120, 105, 0.25);
+  opacity: 0;
+  transform: translateX(-50%) translateY(8px) scale(0.6);
+  transform-origin: 50% 100%;
+  transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.34, 1.5, 0.64, 1);
+  pointer-events: none;
+}
+
+/* 气泡的小尾巴，居中指向正下方的支点圆钮 */
+.scale-badge::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5px);
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 0 0 3px 0;
+  background: #4fa38f;
+  transform: rotate(45deg);
+}
+
+.scale-badge.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+/* 偏轻（左盘沉）：蓝色，提示该加砝码了 */
+.scale-badge.is-light {
+  background: linear-gradient(180deg, #9db8f0, #6f8fd8);
+  box-shadow: 0 3px 0 #4a6ab0, 0 6px 16px rgba(90, 120, 190, 0.25);
+}
+
+.scale-badge.is-light::after {
+  background: #6f8fd8;
+}
+
+/* 偏重（右盘沉）：橙色，提示该减砝码了 */
+.scale-badge.is-heavy {
+  background: linear-gradient(180deg, #ffc37e, #f09a4b);
+  box-shadow: 0 3px 0 #c47a2e, 0 6px 16px rgba(210, 140, 70, 0.25);
+}
+
+.scale-badge.is-heavy::after {
+  background: #f09a4b;
+}
+
+/* 数字框出现后把气泡收起，避免和题卡抢位置 */
+.scale-frame.is-asking .scale-badge {
+  opacity: 0;
+  transform: translateX(-50%) translateY(6px) scale(0.7);
+}
+
+/* ---------- 砝码 ---------- */
+.scale-weight {
+  --u: var(--weight-u, 28px);
+  --m: 1;
+  --tint1: #fffdf6;
+  --tint2: #bfe9d9;
+  --tint3: #6fc3ac;
+  --ink: #1f6a58;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--u) * var(--m));
+  height: calc(var(--u) * var(--m) * 0.82);
+  /* 给柱顶的小圆球留出空间（球整体抬到柱顶之上，不压数字） */
+  margin-top: 0.82em;
+  padding: 0;
+  border: 2.5px solid var(--tint3);
+  /* 上下缘都带一点弧，像一段立着的圆柱 */
+  border-radius: 34% 34% 26% 26% / 16% 16% 12% 12%;
+  background:
+    /* 圆柱顶面的一圈亮面 */
+    radial-gradient(90% 26% at 50% 4%, rgba(255, 255, 255, 0.85), transparent 72%),
+    linear-gradient(180deg, var(--tint1) 0%, var(--tint2) 42%, var(--tint3) 100%);
+  color: var(--ink);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: calc(var(--u) * 0.42 * var(--m));
+  line-height: 1;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.7), inset 0 -4px 0 rgba(0, 0, 0, 0.08),
+    0 4px 8px rgba(73, 100, 93, 0.2);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, opacity 0.2s ease;
+}
+
+/* 顶部的小圆球提钮：一半坐在柱面上，一半探出柱顶 */
+.scale-weight::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -0.8em;
+  width: 0.8em;
+  height: 0.8em;
+  transform: translateX(-50%);
+  border: 2px solid var(--tint3);
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 28%, #ffffff, var(--tint2) 52%, var(--tint3) 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.8), 0 2px 4px rgba(73, 100, 93, 0.18);
+  pointer-events: none;
+}
+
+/* 左上角的一点瓷面高光 */
+.scale-weight::after {
+  content: "";
+  position: absolute;
+  left: 14%;
+  top: 20%;
+  width: 20%;
+  height: 44%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+  transform: rotate(-8deg);
+  pointer-events: none;
+}
+
+.scale-weight.w1 {
+  --m: 0.82;
+  --tint2: #ddcffb;
+  --tint3: #a68bdc;
+  --ink: #4e3a78;
+}
+
+.scale-weight.w2 {
+  --m: 1;
+  --tint2: #c5e3fb;
+  --tint3: #74b2e4;
+  --ink: #225a86;
+}
+
+.scale-weight.w5 {
+  --m: 1.22;
+  --tint2: #ffe3a4;
+  --tint3: #efb14c;
+  --ink: #7c4a10;
+}
+
+.scale-weight.w10 {
+  --m: 1.5;
+  --tint2: #ffcbbb;
+  --tint3: #ef8d72;
+  --ink: #7d2f1f;
+}
+
+.scale-weights .scale-weight:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.04);
+}
+
+.scale-weights .scale-weight:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
+}
+
+.scale-weight.is-placed {
+  cursor: pointer;
+}
+
+/* 飞行层：克隆砝码在这里完成「变大 → 弧线飞行 → 落下」，真身等落盘后才现身 */
+.scale-fly-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.scale-weight-fly {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+  transition: none; /* 逐帧写 transform，不能再用 CSS 过渡拖尾 */
+  will-change: transform;
+  filter: drop-shadow(0 10px 10px rgba(120, 90, 40, 0.25));
+}
+
+/* 落盘 / 落盒后晃两下，再恢复正常 */
+.scale-weight.is-landing {
+  animation: scale-weight-land 0.52s ease-in-out;
+}
+
+@keyframes scale-weight-land {
+  0% {
+    transform: rotate(0deg) translateY(0);
+  }
+  18% {
+    transform: rotate(-10deg) translateY(-2px);
+  }
+  38% {
+    transform: rotate(9deg) translateY(0);
+  }
+  58% {
+    transform: rotate(-6deg) translateY(-1px);
+  }
+  78% {
+    transform: rotate(4deg) translateY(0);
+  }
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+}
+
+.scale-weight.is-counted {
+  animation: scale-weight-count 0.52s ease;
+}
+
+@keyframes scale-weight-count {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+    filter: none;
+  }
+  45% {
+    transform: translateY(-5px) scale(1.16);
+    filter: drop-shadow(0 0 8px rgba(79, 163, 143, 0.85));
+  }
+}
+
+/* ---------- 砝码盒 ---------- */
+/* .scale-tray 是顶栏与天平之间的那条区域，盒子在其中垂直居中；
+   深色半透明的视觉盒子是里面的 .scale-weights */
+.scale-tray {
+  position: relative;
+  z-index: 8;
+  flex: 0 0 clamp(150px, 26%, 240px);
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.2s ease;
+}
+
+/* 开场水果下落期间先锁住砝码盒，落完再开放 */
+.scale-tray.is-locked {
+  opacity: 0.72;
+}
+
+.scale-tray.is-locked .scale-weight {
+  pointer-events: none;
+  cursor: default;
+}
+
+.scale-weights-wrap {
+  position: relative;
+  flex: none;
+}
+
+/* 与水果名称气泡同款的紫色半透明毛玻璃胶囊，悬在砝码盒正上方 */
+.scale-tray-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 12;
+  width: max-content;
+  max-width: min(86vw, 340px);
+  padding: 4px 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.58);
+  backdrop-filter: blur(8px) saturate(1.25);
+  -webkit-backdrop-filter: blur(8px) saturate(1.25);
+  box-shadow: 0 4px 14px rgba(107, 72, 121, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  color: #6b4879;
+  font-size: calc(clamp(12px, 2.6vmin, 15px) * var(--fs));
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(0.96);
+  transform-origin: 50% 100%;
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+
+.scale-tray-tip.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.scale-tray-tip::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 4px);
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid rgba(255, 255, 255, 0.65);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 253, 246, 0.58);
+  transform: rotate(45deg);
+}
+
+/* 砝码盒本体：深色半透明 + 轻微圆角，固定 2 行 3 列。
+   行高列宽都按最大的 10 斤砝码写死，拿走砝码后格子只是空着，盒子大小不变 */
+.scale-weights {
+  padding: 8px clamp(12px, 3vw, 20px) 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(58, 40, 74, 0.5);
+  backdrop-filter: blur(10px) saturate(1.15);
+  -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  box-shadow: 0 6px 18px rgba(58, 40, 74, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  display: grid;
+  grid-template-columns: repeat(3, calc(var(--weight-u, 28px) * 1.5));
+  /* 1.75u ≈ 10 斤柱高(1.23u) + 顶部小球的留白(0.52u) */
+  grid-template-rows: repeat(2, calc(var(--weight-u, 28px) * 1.75));
+  justify-items: center;
+  align-items: end;
+  column-gap: clamp(10px, 2.4vw, 20px);
+  row-gap: 2px;
+}
+
+/* ---------- 填重量的数字框 ---------- */
+.scale-ask {
+  position: absolute;
+  left: 50%;
+  bottom: 2%;
+  z-index: 14;
+  width: fit-content;
+  max-width: 94%;
+  padding: 8px 14px 10px;
+  transform: translateX(-50%);
+  border: 3px solid #8fd0c2;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #f3fffb, #dff5ee);
+  animation: scale-ask-in 0.3s ease-out both;
+}
+
+/* 屏幕够高时把数字框放到天平上方，避免挡住可爱的底座 */
+@media (min-height: 620px), (orientation: landscape) and (max-height: 660px) {
+  .scale-ask {
+    top: 0;
+    bottom: auto;
+  }
+}
+
+@keyframes scale-ask-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.scale-ask.is-shake {
+  animation: scale-shake 0.4s ease;
+}
+
+@keyframes scale-shake {
+  0%,
+  100% {
+    transform: translateX(-50%);
+  }
+  20% {
+    transform: translateX(calc(-50% - 8px));
+  }
+  40% {
+    transform: translateX(calc(-50% + 7px));
+  }
+  60% {
+    transform: translateX(calc(-50% - 5px));
+  }
+  80% {
+    transform: translateX(calc(-50% + 3px));
+  }
+}
+
+.scale-ask-title {
+  margin: 0 0 6px;
+  text-align: center;
+  font-weight: 700;
+  color: #3f7a6b;
+  font-size: calc(clamp(13px, 2.9vmin, 17px) * var(--fs));
+}
+
+/* 4 选 1 答案选项卡：大数字按钮，小孩点选代替键盘输入 */
+/* 4 个答案按 2×2 摆开 */
+.scale-options {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: center;
+  align-items: center;
+  gap: clamp(8px, 1.8vmin, 14px);
+}
+
+/* 数字框：直角、橙色，鼠标悬停变深橙 */
+.scale-option {
+  min-width: clamp(64px, 11vmin, 88px);
+  padding: 8px 12px;
+  border: 2.5px solid #d97b1e;
+  border-radius: 0;
+  background: linear-gradient(180deg, #ffb35c, #f6922b);
+  color: #fff;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: calc(clamp(20px, 4.6vmin, 30px) * var(--fs));
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.scale-option-unit {
+  margin-left: 2px;
+  font-size: 0.45em;
+  font-weight: 700;
+  color: #ffe6c8;
+}
+
+.scale-option:hover:not(:disabled) {
+  border-color: #c56a15;
+  background: linear-gradient(180deg, #ff9f3d, #ef7f12);
+}
+
+.scale-option:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.scale-option:disabled {
+  cursor: default;
+}
+
+/* 选对：变绿打勾；选错：变灰轻摇，可继续选其它项 */
+.scale-option.is-right {
+  border-color: #4fa38f;
+  background: linear-gradient(180deg, #8fd9bd, #57b28e);
+  color: #fff;
+}
+
+.scale-option.is-right .scale-option-unit {
+  color: #e2fff2;
+}
+
+.scale-option.is-wrong {
+  opacity: 0.42;
+  animation: scale-option-wrong 0.4s ease;
+}
+
+@keyframes scale-option-wrong {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+/* ---------- 帮助：逐个累加 ---------- */
+.scale-sum {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 22;
+  width: min(92%, 500px);
+  padding: 12px 16px;
+  transform: translate(-50%, -50%);
+  border: 3px solid #f0c98a;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fffdf5, #fbeccc);
+  box-shadow: 0 8px 0 #e8c896, 0 18px 40px rgba(150, 100, 40, 0.2);
+  text-align: center;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.scale-sum.is-fading {
+  opacity: 0;
+  transform: translate(-50%, -64%);
+}
+
+.scale-sum-title {
+  margin: 0 0 6px;
+  color: #a07a3e;
+  font-weight: 700;
+  font-size: calc(clamp(13px, 2.8vmin, 16px) * var(--fs));
+}
+
+.scale-sum-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.scale-sum-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 3px 8px;
+  border: 2px solid #f0c98a;
+  border-radius: 10px;
+  background: #fff4d8;
+  color: #8a5a1e;
+  font-weight: 800;
+  font-size: calc(clamp(16px, 3.8vmin, 22px) * var(--fs));
+}
+
+.scale-sum-chip.is-add {
+  animation: scale-chip-in 0.3s cubic-bezier(0.34, 1.5, 0.64, 1) both;
+}
+
+@keyframes scale-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.scale-sum-total {
+  margin: 8px 0 0;
+  color: #8a6a3e;
+  font-size: calc(clamp(14px, 3vmin, 18px) * var(--fs));
+}
+
+.scale-sum-total b {
+  display: inline-block;
+  min-width: 2ch;
+  color: #d1603d;
+  font-size: 1.35em;
+}
+
+.scale-sum-total b.is-pop {
+  animation: scale-num-pop 0.35s cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+
+@keyframes scale-num-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---------- 答对 ---------- */
+.scale-success {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(255, 249, 236, 0.78);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  animation: scale-fade-in 0.25s ease both;
+}
+
+@keyframes scale-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.scale-success-card {
+  width: min(90%, 420px);
+  padding: 22px 24px;
+  border: 3px solid #e6c68f;
+  border-radius: 24px;
+  background: linear-gradient(160deg, #fffdf6, #fdf1d8);
+  box-shadow: 0 10px 0 #e2c795, 0 20px 50px rgba(176, 128, 52, 0.22);
+  text-align: center;
+  animation: scale-card-in 0.4s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+
+@keyframes scale-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.scale-success-emoji {
+  font-size: clamp(48px, 12vmin, 76px);
+  line-height: 1;
+  animation: scale-emoji-bounce 1s ease-in-out infinite;
+}
+
+@keyframes scale-emoji-bounce {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(5deg);
+  }
+}
+
+.scale-success-title {
+  margin: 8px 0 4px;
+  color: #d1603d;
+  font-size: calc(clamp(24px, 6vmin, 34px) * var(--fs));
+  font-weight: 800;
+}
+
+.scale-success-text {
+  margin: 0 0 16px;
+  color: #8a6a3e;
+  font-size: calc(clamp(16px, 3.8vmin, 22px) * var(--fs));
+}
+
+.scale-again {
+  border: none;
+  border-radius: 999px;
+  padding: 10px 28px;
+  background: #f2a541;
+  color: #fff;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: calc(clamp(16px, 3.8vmin, 21px) * var(--fs));
+  box-shadow: 0 4px 0 #d18a2e;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scale-again:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+/* 答对时让天平轻轻庆祝一下 */
+.scale-frame.is-celebrate .scale-pivot {
+  animation: scale-pivot-glow 0.9s ease;
+}
+
+.scale-frame.is-celebrate .scale-item {
+  animation: scale-item-cheer 0.8s ease;
+}
+
+@keyframes scale-pivot-glow {
+  0%,
+  100% {
+    box-shadow: 0 4px 10px rgba(120, 80, 20, 0.25), inset 0 3px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -4px 0 rgba(160, 100, 30, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(242, 165, 65, 0.22), 0 0 24px rgba(242, 165, 65, 0.65);
+  }
+}
+
+@keyframes scale-item-cheer {
+  0%,
+  100% {
+    transform: translateY(0) scale(1) rotate(var(--r, 0deg));
+  }
+  50% {
+    transform: translateY(-10px) scale(1.12) rotate(var(--r, 0deg));
+  }
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-height: 560px) {
+  .scale-stage {
+    --weight-u: clamp(20px, 4.8vmin, 32px);
+    --plate-h: clamp(18px, 3.4vmin, 24px);
+  }
+
+  .scale-hint {
+    margin-top: 4px;
+  }
+
+  .scale-main {
+    gap: 4px;
+  }
+
+  .scale-tray {
+    flex-basis: clamp(120px, 24%, 180px);
+  }
+
+  .scale-weights {
+    padding: 6px 10px 8px;
+    border-radius: 10px;
+    column-gap: 8px;
+    row-gap: 1px;
+  }
+
+  .scale-ask {
+    padding: 7px 12px 9px;
+  }
+}
+
+/* 手机横屏 / 矮屏：砝码盒挪到右侧，给天平留出足够高度 */
+@media (orientation: landscape) and (max-height: 660px) {
+  .scale-main {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .scale-board {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .scale-frame {
+    width: 100%;
+    max-width: 620px;
+  }
+
+  .scale-tray {
+    flex: 0 0 auto;
+    width: fit-content;
+    max-width: min(46%, 320px);
+    align-self: center;
+  }
+
+  .scale-weights {
+    column-gap: 10px;
+    row-gap: 2px;
+  }
+
+  /* 横屏时主区是左右排列，帮帮我所在区域改为绝对定位，仍然落在天平下方 */
+  .scale-help-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  .scale-weights {
+    column-gap: 8px;
+    row-gap: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scale-beam,
+  .scale-pan,
+  .scale-hint {
+    transition: none !important;
+  }
+
+  .scale-item,
+  .scale-badge,
+  .scale-weight.is-landing,
+  .scale-weight.is-counted,
+  .scale-ask,
+  .scale-sum,
+  .scale-sum-chip.is-add,
+  .scale-sum-total b.is-pop,
+  .scale-success,
+  .scale-success-card,
+  .scale-success-emoji,
+  .scale-frame.is-celebrate .scale-pivot,
+  .scale-frame.is-celebrate .scale-item {
+    animation: none !important;
+  }
+}

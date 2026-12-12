@@ -39,6 +39,14 @@
     desc: "认一认，读一读",
   });
 
+  // 认识天平：左盘放食物，右盘挑砝码，平衡后填写总重量
+  ActivityRegistry.register({
+    id: "scale",
+    name: "认识天平",
+    icon: "⚖️",
+    desc: "放砝码，找平衡",
+  });
+
   // 认识天体：三级缩放镜头，观察自转、月亮绕地与地球公转
   ActivityRegistry.register({
     id: "solar",

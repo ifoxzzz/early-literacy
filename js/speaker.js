@@ -247,6 +247,24 @@ const Speaker = {
     return true;
   },
 
+  // 进入「认识天平」活动：播报「XXX，我们来认识天平吧」
+  scaleWelcomeFile(name) {
+    if (this.hasUserAudio(name)) {
+      const rel = `${this.userDir(name)}scaleWelcome.mp3`;
+      if (window.ASSET_HASH && window.ASSET_HASH[rel]) return this.audioUrl(rel);
+    }
+    const rel = "phrases/scaleWelcome.mp3";
+    if (window.ASSET_HASH && window.ASSET_HASH[rel]) return this.audioUrl(rel);
+    return null;
+  },
+
+  playScaleWelcome(name) {
+    const url = this.scaleWelcomeFile(name);
+    if (!url) return false;
+    this.play([url]);
+    return true;
+  },
+
   // 整字一笔不差地临摹完成：表扬「XXX小朋友，写得真棒！」
   playWritingPraise(name) {
     this.play([this.phraseFile("writePraise", name)]);

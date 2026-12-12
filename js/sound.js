@@ -51,6 +51,24 @@ const Sound = {
       if (now - this.lastHover < 80) return;
       this.lastHover = now;
       this.tone(1175, 0, 0.035, "triangle", 0.06);
+    } else if (name === "fruitDrop") {
+      // 水果落到托盘上：轻快的下滑「噗通」，比砝码更软
+      this.tone(620, 0, 0.05, "sine", 0.1);
+      this.tone(340, 0.04, 0.1, "sine", 0.12);
+      this.tone(220, 0.09, 0.08, "triangle", 0.08);
+    } else if (name === "weightIn") {
+      // 天平放砝码：低沉的「咚」，像金属砝码落在盘面上
+      this.tone(196, 0, 0.08, "triangle", 0.2);
+      this.tone(330, 0.05, 0.13, "sine", 0.12);
+    } else if (name === "weightOut") {
+      // 天平取砝码：轻轻的回弹「嗒」，比放上去更短更轻
+      this.tone(392, 0, 0.06, "triangle", 0.12);
+      this.tone(294, 0.06, 0.1, "triangle", 0.12);
+    } else if (name === "balance") {
+      // 天平平衡：清亮的两连上行「叮-咚」，尾音稍长，提示进入下一步
+      this.tone(1047, 0, 0.14, "sine", 0.16);
+      this.tone(1319, 0.12, 0.18, "sine", 0.14);
+      this.tone(1568, 0.26, 0.45, "sine", 0.12);
     } else if (name === "correct") {
       this.tone(523, 0, 0.14, "triangle"); // 答对：do-mi-sol 上行
       this.tone(659, 0.11, 0.14, "triangle");
@@ -135,6 +153,8 @@ document.addEventListener(
     const el = target.closest("button, .word-item");
     if (!el || el.disabled) return;
     if (el.closest(".card, .grid")) return;
+    // 活动里自己配了更贴切音效的元素（如天平砝码）可标记跳过通用按钮音
+    if (el.closest("[data-sound='off']")) return;
     Sound.play("click");
   },
   true

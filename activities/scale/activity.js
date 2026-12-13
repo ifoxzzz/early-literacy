@@ -252,7 +252,7 @@
     const round = makeRound();
     state.targetTotal = round.total;
 
-    frame.classList.remove("is-balanced", "is-celebrate", "is-asking");
+    frame.classList.remove("is-balanced", "is-celebrate", "is-asking", "is-clearing");
     if (badgeEl) badgeEl.classList.remove("is-visible", "is-light", "is-heavy");
     closeAsk(true); // 新一轮直接收起，不播收起动画
     sumEl.classList.add("hidden");
@@ -1059,12 +1059,22 @@
     if (!state.helpUsed && !state.wrongPicked) {
       flyRewardDiamond(origin, () => {
         closeAsk();
+        clearPansWithAnimation();
         addRewardDiamond();
       });
     } else {
       closeAsk();
-      later(startRound, 1200); // 没得钻石也自动进入下一轮
+      // 先让水果跳完庆祝，再缩小消失；多留一点时间给消失动画播完
+      later(clearPansWithAnimation, 820);
+      later(startRound, 1400); // 没得钻石也自动进入下一轮
     }
+  }
+
+  // 答对收尾：两个托盘上的水果与砝码从盘面依次缩小消失，
+  // 由 startRound() 在重新渲染前移除 is-clearing
+  function clearPansWithAnimation() {
+    if (!frame || reduceMotion()) return;
+    frame.classList.add("is-clearing");
   }
 
   // ---------- 奖励：钻石计数与神秘礼物 ----------

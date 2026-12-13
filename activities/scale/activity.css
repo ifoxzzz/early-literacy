@@ -10,6 +10,7 @@
 .scale-stage {
   --plate-h: clamp(20px, 3.6vmin, 28px);
   --weight-u: clamp(23px, 5.2vmin, 38px);
+  --fruit-u: clamp(22px, 5.4vmin, 40px); /* 水果基础字号，竖屏媒体查询里会放大 */
   --mint: #6fc3ac;
   --mint-dark: #4c9d88;
   --wood-line: #b47a3c;
@@ -63,7 +64,6 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
 /* 返回按钮：与认识时钟的返回按钮同尺寸、同米白胶囊 */
@@ -86,6 +86,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 小号「帮帮我」的估算高度：字号×1.2 + 上下 padding 12 + 边框 4 */
+  --help-h: calc(clamp(13px, 2.8vmin, 17px) * 1.2 + 16px);
 }
 
 /* 百分比 translateY 以按钮自身高度为基准，-300% 即上移 3 个按钮高度 */
@@ -102,6 +104,7 @@
   font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
   font-weight: 600;
   box-shadow: 0 2px 0 #e2b46b;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
 /* 集满 5 颗后的「我还想玩」：参考认识时钟的读数牌，做成更大的暖色胶囊 */
@@ -114,10 +117,13 @@
   font-size: calc(clamp(20px, 4.4vmin, 32px) * var(--fs));
   font-weight: 700;
   box-shadow: 0 4px 0 rgba(232, 200, 150, 0.9);
+  /* 按小号按钮的高度上移，而不是按自己的高度算：
+     否则变高后会多飘上去一大截，压到天平支架 */
+  transform: translateY(calc(-3 * var(--help-h)));
 }
 
 .scale-help.is-again:active:not(:disabled) {
-  transform: translateY(calc(-300% + 3px));
+  transform: translateY(calc(-3 * var(--help-h) + 3px));
   box-shadow: 0 1px 0 rgba(232, 200, 150, 0.9);
 }
 
@@ -126,26 +132,24 @@
   box-shadow: none;
 }
 
-/* 难度胶囊：入门|进阶|高手（选中用薄荷绿，与认识时钟一致） */
+/* 难度胶囊：入门|进阶|高手（尺寸、留白与底色同认识时钟） */
 .scale-mode {
   display: flex;
   gap: 4px;
-  padding: 3px;
+  padding: 4px;
   border: 2px solid #ffd9a8;
   border-radius: 999px;
-  background: rgba(255, 252, 243, 0.92);
-  box-shadow: 0 2px 0 #e8c896;
+  background: rgba(255, 252, 243, 0.88);
 }
 
 .scale-mode button {
   border: none;
   border-radius: 999px;
-  padding: 4px 12px;
+  padding: 5px 14px;
   background: transparent;
   color: #8a6a3e;
   font-family: inherit;
-  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
-  font-weight: 600;
+  font-size: calc(clamp(14px, 3vmin, 18px) * var(--fs));
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -285,21 +289,20 @@
 }
 
 /* ---------- 提示语 ---------- */
+/* 样式与高度都与认识时钟的 .clock-tip 完全一致：半透明白胶囊、无阴影，
+   底部间距同为 12px + 安全区 */
 .scale-hint {
   position: relative;
   z-index: 14;
   flex: none;
-  /* 效仿「认识闹钟」的底部提示：窗口底部居中的胶囊背景框 */
   margin: 0 auto calc(12px + env(safe-area-inset-bottom));
   padding: 6px 16px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.72);
-  box-shadow: 0 2px 8px rgba(130, 85, 35, 0.08);
   max-width: 92%;
   text-align: center;
   color: #7f7358;
   font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
-  transition: color 0.25s ease;
 }
 
 .scale-hint.is-ok {
@@ -507,10 +510,10 @@
   min-height: 1px;
 }
 
-/* 排与排之间重叠：下排物品用负的上边距把上一行拽下来，上排就坐进下排身上。
-   只动上边距，底排的底边锚定不受影响 */
+/* 排与排之间重叠：负的上边距把上一行拽下来，上排就坐进下排身上，形成明显的层次感。
+   重叠量跟随水果基础字号（而不是每颗水果自己的大小），这样上排是小水果、下排是大水果时也能压住 */
 .scale-load .scale-item {
-  margin-top: -10px;
+  margin-top: calc(var(--fruit-u) * -0.85);
 }
 
 .scale-load .scale-weight {
@@ -521,7 +524,7 @@
   position: relative;
   display: inline-block;
   cursor: pointer; /* 点击摇晃并介绍水果 */
-  font-size: calc(clamp(22px, 5.4vmin, 40px) * var(--m, 1)); /* --m 按水果重量缩放 */
+  font-size: calc(var(--fruit-u) * var(--m, 1)); /* --m 按水果重量缩放 */
   line-height: 1;
   filter: drop-shadow(0 3px 2px rgba(120, 80, 30, 0.18));
   transform: rotate(var(--r, 0deg));
@@ -984,6 +987,11 @@
   border: 3px solid #8fd0c2;
   border-radius: 18px;
   background: linear-gradient(180deg, #f3fffb, #dff5ee);
+}
+
+/* 入场：由 openAsk() 加 is-in 触发，播完即摘掉。
+   不在基础样式上常驻动画，否则抖动类移除后入场动画会重播（选项卡会再弹一次） */
+.scale-ask.is-in {
   animation: scale-ask-in 0.32s cubic-bezier(0.34, 1.4, 0.64, 1) both;
 }
 
@@ -1266,24 +1274,9 @@
 }
 
 /* ---------- 答对 ---------- */
-/* 答对时让天平轻轻庆祝一下 */
-.scale-frame.is-celebrate .scale-pivot {
-  animation: scale-pivot-glow 0.9s ease;
-}
-
+/* 答对时让天平轻轻庆祝一下（只让左盘水果跳动，支点不做发光） */
 .scale-frame.is-celebrate .scale-item {
   animation: scale-item-cheer 0.8s ease;
-}
-
-@keyframes scale-pivot-glow {
-  0%,
-  100% {
-    box-shadow: 0 4px 10px rgba(120, 80, 20, 0.25), inset 0 3px 0 rgba(255, 255, 255, 0.65),
-      inset 0 -4px 0 rgba(160, 100, 30, 0.18);
-  }
-  50% {
-    box-shadow: 0 0 0 10px rgba(242, 165, 65, 0.22), 0 0 24px rgba(242, 165, 65, 0.65);
-  }
 }
 
 @keyframes scale-item-cheer {
@@ -1324,6 +1317,19 @@
 
   .scale-ask {
     padding: 7px 12px 9px;
+  }
+}
+
+/* 手机竖屏：vmin 以屏幕宽度为基准，砝码与水果会显得偏小，适当放大 */
+@media (orientation: portrait) and (min-height: 561px) {
+  .scale-stage {
+    --weight-u: clamp(26px, 7vmin, 38px);
+    --fruit-u: clamp(26px, 7.2vmin, 40px);
+  }
+
+  /* 竖屏空间宽松，砝码盒整体往下挪一点，离顶栏远些、更靠近天平 */
+  .scale-weights-wrap {
+    transform: translateY(clamp(12px, 3vh, 28px));
   }
 }
 
@@ -1375,8 +1381,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .scale-beam,
-  .scale-pan,
-  .scale-hint {
+  .scale-pan {
     transition: none !important;
   }
 
@@ -1388,7 +1393,6 @@
   .scale-sum,
   .scale-sum-chip.is-add,
   .scale-sum-total b.is-pop,
-  .scale-frame.is-celebrate .scale-pivot,
   .scale-frame.is-celebrate .scale-item {
     animation: none !important;
   }

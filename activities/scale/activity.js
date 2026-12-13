@@ -103,6 +103,9 @@
   let askCloseTimer = 0; // 选项卡收起动画结束后再隐藏的定时器
   let trayGuideShown = false; // 本次页面使用中只自动展示一次
 
+  // 当前提示音的播放等待：求助演示会等这句播完再动下一步，避免语音互相打断
+  let tipAudioWait = null;
+
   function later(fn, ms) {
     const id = setTimeout(() => {
       timers.delete(id);
@@ -155,6 +158,19 @@
       return true;
     }
     return false;
+  }
+
+  // 播放并等待播完：求助演示据此放慢节奏；最长等 maxMs，语音缺失或被打断也不会卡死
+  function playClipAndWait(key, fallbackText, maxMs) {
+    return new Promise((resolve) => {
+      const guard = later(resolve, maxMs || 5000);
+      const done = () => {
+        clearTimeout(guard);
+        timers.delete(guard);
+        resolve();
+      };
+      if (!playClip(key, fallbackText, done)) done();
+    });
   }
 
   // ---------- 一轮题目 ----------
@@ -433,7 +449,10 @@
     badgeEl.classList.remove("is-visible");
     void badgeEl.offsetWidth;
     badgeEl.classList.add("is-visible");
-    if (tip.clip) playClip(tip.clip, tip.text + "。");
+    if (tip.clip) {
+      // 记录这句提示音的播放进度：求助演示会等它播完再放/取下一枚砝码
+      tipAudioWait = playClipAndWait(tip.clip, tip.text + "。", 3000);
+    }
     if (tipTimer) {
       clearTimeout(tipTimer);
       timers.delete(tipTimer);
@@ -455,6 +474,11 @@
       tipTimer = 0;
     }
     if (badgeEl) badgeEl.classList.remove("is-visible");
+  }
+
+  // 等当前提示音播完（没有在播时立即返回）
+  function waitTipAudio() {
+    return tipAudioWait || Promise.resolve();
   }
 
   // ---------- 天平倾斜与砝码位置 ----------
@@ -758,8 +782,9 @@
     state.helpUsed = true;
     helpBtn.disabled = true;
     Sound.play("help");
-    playClip("helpBalance", "看仔细啦，我来帮你放砝码。");
     try {
+      // 先把求助讲解说完，再开始一枚一枚放砝码
+      await playClipAndWait("helpBalance", "看仔细啦，我来帮你放砝码。", 5000);
       // 先按整盒砝码算出一套能刚好平衡的组合，再把多放/少放的调整到位
       const desired = findSubset(state.tray, state.leftTotal);
       const desiredIds = new Set(desired.map((w) => w.id));
@@ -768,12 +793,18 @@
       for (const id of extras) {
         // 移除途中可能已经平衡并进入填重量：停止调整，但保留已摆好的砝码
         if (my !== runId || !root || state.phase !== "balance") break;
+        tipAudioWait = null; // 只等本次操作新产生的提示音
         await removeWeight(id); // 等飞回砝码盒再取下一枚
+        await waitTipAudio(); // 提示音播完再动下一枚，避免互相打断
         await wait(140);
       }
       for (const w of desired) {
         if (my !== runId || !root || state.phase !== "balance") break;
-        if (!state.placed.includes(w.id)) await placeWeight(w.id); // 一枚落盘再飞下一枚
+        if (!state.placed.includes(w.id)) {
+          tipAudioWait = null;
+          await placeWeight(w.id); // 一枚落盘再飞下一枚
+          await waitTipAudio();
+        }
         await wait(180);
       }
     } finally {
@@ -899,6 +930,11 @@
     askEl.classList.remove("is-shake");
     void askEl.offsetWidth;
     askEl.classList.add("is-shake");
+    // 抖动只是一次性效果，结束后必须摘掉：它的 animation 会盖住收起动画，
+    // 留在选项卡上会让答对后的「缩小变淡」失效、变成瞬间消失
+    later(() => {
+      if (askEl) askEl.classList.remove("is-shake");
+    }, 420);
   }
 
   // 平衡后给 4 个候选答案：正确值 ±1/±2 等相近整数，打乱顺序，小孩点选即可
@@ -928,7 +964,17 @@
       timers.delete(askCloseTimer);
       askCloseTimer = 0;
     }
-    askEl.classList.remove("hidden", "is-closing");
+    // 只有从隐藏 / 收起中重新打开时才播入场动画；已经在台上时不重播
+    const needsIn =
+      askEl.classList.contains("hidden") || askEl.classList.contains("is-closing");
+    askEl.classList.remove("hidden", "is-closing", "is-shake");
+    if (needsIn) {
+      askEl.classList.add("is-in");
+      // 播完就摘掉，避免之后抖动结束移除 is-shake 时入场动画被重新触发（选项卡再弹一次）
+      later(() => {
+        if (askEl) askEl.classList.remove("is-in");
+      }, 340);
+    }
     askEl.setAttribute("aria-hidden", "false");
   }
 
@@ -939,7 +985,7 @@
       timers.delete(askCloseTimer);
       askCloseTimer = 0;
     }
-    askEl.classList.remove("is-closing");
+    askEl.classList.remove("is-closing", "is-shake", "is-in");
     if (immediate) {
       askEl.classList.add("hidden");
       askEl.setAttribute("aria-hidden", "true");
@@ -1048,6 +1094,17 @@
 
   // 点击缩略图：交给宿主打开礼物展柜（返回时保留天平进度）
   function openGiftShelf() {
+    // 打开展柜会停掉语音：正在进行中的求助演示也一并中止，
+    // 避免在展柜后面继续放砝码，或回来时还留着半截「算一算」面板
+    if (state.helpBusy) {
+      if (sumEl && !sumEl.classList.contains("hidden")) {
+        closeSum(); // 累加进行中：收起半截面板
+      } else {
+        runId += 1;
+        state.helpBusy = false;
+        if (helpBtn) helpBtn.disabled = false;
+      }
+    }
     if (typeof Speaker !== "undefined") Speaker.stop();
     if (host && typeof host.openGifts === "function") host.openGifts();
   }
@@ -1325,6 +1382,12 @@
       typeof Storage !== "undefined" && typeof Storage.scaleStars === "function"
         ? Storage.scaleStars()
         : 0;
+    // 上次恰好在集满 5 颗、礼物还没入账时退出：先退回 4 颗，
+    // 下次清楚答对点亮第 5 颗时照常触发礼物，避免 5/5 一直挂着不发
+    if (diamondCount >= 5) {
+      diamondCount = 4;
+      persistRewards();
+    }
     state.mode =
       typeof Storage !== "undefined" && typeof Storage.scaleMode === "function"
         ? Storage.scaleMode()

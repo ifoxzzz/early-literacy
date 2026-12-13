@@ -7,7 +7,7 @@
   <script>
     // 全局唯一版本号（同时用于缓存失效）：改动任何 css/js/音频后递增版本号，
     // 如 1.0.0 → 1.0.1，即可让全部缓存失效；首页右下角显示的也是这个版本
-    var CACHE_VERSION = "1.6.7";
+    var CACHE_VERSION = "1.6.8";
     window.APP_VERSION = CACHE_VERSION;
     // 资源缓存标记：应用设置里「清理资源缓存」后更换。音频、字体、笔顺、图片等
     // 下载型资源的 URL 都会带上它，点一次清理即可绕过浏览器里的旧副本。
@@ -359,8 +359,8 @@
         <div class="setting-row">
           <span class="setting-label">每日生字上限</span>
           <span class="setting-opts">
-            <input class="setting-input" type="number" id="set-newlimit" min="5" max="50" step="1" />
-            <span class="setting-unit">5 ~ 50 字</span>
+            <input class="setting-input" type="number" id="set-newlimit" min="1" max="50" step="1" />
+            <span class="setting-unit">1 ~ 50 字</span>
           </span>
         </div>
         <p class="settings-tip">每天学到上限数量的生字后，接下来的练习只出学过的字。</p>

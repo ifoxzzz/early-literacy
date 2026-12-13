@@ -613,19 +613,19 @@ const Storage = {
     return n;
   },
 
-  // 每日生字上限：5 ~ 50；未设置时默认 30，值非法时直接报错
+  // 每日生字上限：1 ~ 50；未设置时默认 30，值非法时直接报错
   dailyNewLimit(id) {
     const raw = localStorage.getItem(this.dailyNewLimitKey(id));
     if (raw == null) return 30;
     const v = parseInt(raw, 10);
-    if (!(v >= 5 && v <= 50)) {
+    if (!(v >= 1 && v <= 50)) {
       throw new Error(`练习设置（每日生字上限）值非法：${raw}`);
     }
     return v;
   },
 
   setDailyNewLimit(v, id) {
-    const n = Math.max(5, Math.min(50, parseInt(v, 10) || 30));
+    const n = Math.max(1, Math.min(50, parseInt(v, 10) || 30));
     localStorage.setItem(this.dailyNewLimitKey(id), String(n));
     return n;
   },
@@ -805,7 +805,7 @@ const Storage = {
     if (!Number.isInteger(d.quizCount) || d.quizCount < 5 || d.quizCount > 20) {
       fail("每组题数设置无效。");
     }
-    if (!Number.isInteger(d.dailyNewLimit) || d.dailyNewLimit < 5 || d.dailyNewLimit > 50) {
+    if (!Number.isInteger(d.dailyNewLimit) || d.dailyNewLimit < 1 || d.dailyNewLimit > 50) {
       fail("每日生字上限设置无效。");
     }
     if (d.quizOrder !== "review" && d.quizOrder !== "new") fail("每日出题顺序设置无效。");

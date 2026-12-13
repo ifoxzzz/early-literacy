@@ -101,6 +101,8 @@ const Storage = {
     localStorage.removeItem(this.writingScopeKey(id));
     localStorage.removeItem(this.giftsKey(id));
     localStorage.removeItem(this.giftLogKey(id));
+    localStorage.removeItem(this.scaleStarsKey(id));
+    localStorage.removeItem(this.scaleModeKey(id));
     // 拼音、注解开关也按小朋友保存，删除时一并清理
     this.USER_PREF_KEYS.forEach((k) => localStorage.removeItem(this.prefKey(k, id)));
     if (this.currentId() === id) localStorage.removeItem(this.CURRENT_KEY);
@@ -201,6 +203,14 @@ const Storage = {
 
   clockStarsKey(id) {
     return `early-literacy-clock-stars:${id || this.currentId()}`;
+  },
+
+  scaleStarsKey(id) {
+    return `early-literacy-scale-stars:${id || this.currentId()}`;
+  },
+
+  scaleModeKey(id) {
+    return `early-literacy-scale-mode:${id || this.currentId()}`;
   },
 
   traceCountKey(id) {
@@ -346,6 +356,30 @@ const Storage = {
     const n = Math.max(0, Math.min(5, Number(v) || 0));
     localStorage.setItem(this.clockStarsKey(id), String(n));
     return n;
+  },
+
+  // 认识天平：没求助且一次答对才得的钻石数量（0–5），集满 5 颗换神秘礼物
+  scaleStars(id) {
+    const n = parseInt(localStorage.getItem(this.scaleStarsKey(id)), 10);
+    return Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 0;
+  },
+
+  setScaleStars(v, id) {
+    const n = Math.max(0, Math.min(5, Number(v) || 0));
+    localStorage.setItem(this.scaleStarsKey(id), String(n));
+    return n;
+  },
+
+  // 认识天平：当前难度（入门 basic / 进阶 advanced / 高手 expert）
+  scaleMode(id) {
+    const v = localStorage.getItem(this.scaleModeKey(id));
+    return v === "advanced" || v === "expert" ? v : "basic";
+  },
+
+  setScaleMode(v, id) {
+    const mode = v === "advanced" || v === "expert" ? v : "basic";
+    localStorage.setItem(this.scaleModeKey(id), mode);
+    return mode;
   },
 
   // ---------- 临摹次数（按汉字记录，按小朋友独立保存） ----------

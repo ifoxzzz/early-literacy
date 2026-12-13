@@ -30,6 +30,24 @@
   const WEIGHT_VALUES = [10, 5, 5, 2, 2, 1];
   const MAX_TILT = 9; // 最大倾斜角度
   const UNIT = "斤";
+  const HELP_TEXT = "💡 帮帮我";
+  const AGAIN_TEXT = "我还想玩";
+  // 各难度左盘总重：入门只出一枚砝码就能平衡，进阶 1~2 枚且总重不超过 10，高手不限
+  const MODE_TOTALS = {
+    basic: [2, 5, 10],
+    advanced: [2, 3, 4, 5, 6, 7, 10],
+    expert: null,
+  };
+  // 受控难度用 2~3 个水果拼出目标重量（weight 与 ITEM_POOL 一致）
+  const WEIGHT_SETS = {
+    2: [[1, 1]],
+    3: [[1, 2], [1, 1, 1]],
+    4: [[2, 2], [1, 1, 2], [1, 3]],
+    5: [[3, 2], [2, 2, 1], [1, 1, 3]],
+    6: [[5, 1], [3, 3], [2, 2, 2]],
+    7: [[5, 2], [3, 2, 2], [3, 3, 1]],
+    10: [[5, 5], [5, 3, 2]],
+  };
 
   let host = null;
   let root = null;
@@ -42,18 +60,20 @@
   let askEl = null;
   let optionsEl = null;
   let sumEl = null;
-  let successEl = null;
-  let successTextEl = null;
   let loads = { left: null, right: null };
   let pans = { left: null, right: null };
   let flyLayerEl = null;
   let badgeEl = null;
   let dialNeedle = null;
   let resizeObserver = null;
+  let rewardsEl = null;
+  let giftBtnEl = null;
+  let giftFlight = null; // 神秘礼物飞向橱窗缩略图的浮层
 
   // 运行期状态：每一轮重置；audioSet 来自 assets/audio/scale/index.js
   const state = {
-    phase: "balance", // intro / balance / ask / done
+    phase: "balance", // intro / balance / ask / done / paused
+    mode: "basic", // 入门 basic / 进阶 advanced / 高手 expert
     items: [],
     leftTotal: 0,
     targetTotal: 0,
@@ -61,6 +81,8 @@
     placed: [], // 已放到右盘的砝码 id，按放置顺序
     tilt: -MAX_TILT,
     streak: 0,
+    helpUsed: false, // 本轮是否用过「帮帮我」
+    wrongPicked: false, // 本轮是否选错过重量
     helpBusy: false,
     flyBusy: false, // 有砝码正在飞行时锁住点击，避免插队
     audioSet: new Set(),
@@ -68,11 +90,17 @@
     entryActivated: false,
   };
 
+  // 奖励：没求助且一次答对得 1 颗钻石，集满 5 颗换一件神秘礼物
+  let diamondCount = 0;
+  let rewardTimer = 0; // 第 5 颗钻石收拢动画的延时，不随换轮清掉
+  let fxGen = 0; // 卸载后作废进行中的收拢与礼物动画
+
   // 异步动画（帮助演示）用一个递增的 runId 作废：换一轮 / 卸载后旧循环自动退出
   let runId = 0;
   const timers = new Set();
   let tipTimer = 0; // 提示气泡自动收起的定时器
   let trayTipTimer = 0; // 砝码盒引导气泡自动收起的定时器
+  let askCloseTimer = 0; // 选项卡收起动画结束后再隐藏的定时器
   let trayGuideShown = false; // 本次页面使用中只自动展示一次
 
   function later(fn, ms) {
@@ -130,7 +158,21 @@
   }
 
   // ---------- 一轮题目 ----------
+  // 按 weight 随机挑一个水果，保证同一重量能出现不同水果
+  function fruitByWeight(weight) {
+    const pool = ITEM_POOL.filter((item) => item.weight === weight);
+    return pool[Math.floor(Math.random() * pool.length)] || ITEM_POOL[0];
+  }
+
   function makeRound() {
+    const totals = MODE_TOTALS[state.mode];
+    if (totals) {
+      const total = totals[Math.floor(Math.random() * totals.length)];
+      const sets = WEIGHT_SETS[total];
+      const set = sets[Math.floor(Math.random() * sets.length)];
+      return { items: set.map(fruitByWeight), total };
+    }
+    // 高手：不限制枚数与总重，仍保持在 4~13 斤，避免选项过大
     for (let tries = 0; tries < 60; tries++) {
       const count = Math.random() < 0.55 ? 2 : 3;
       const items = [];
@@ -147,15 +189,40 @@
     };
   }
 
+  // ---------- 难度 ----------
+  function syncModeButtons() {
+    if (!root) return;
+    root.querySelectorAll(".scale-mode button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === state.mode);
+    });
+  }
+
+  function setMode(mode) {
+    if (mode !== "basic" && mode !== "advanced" && mode !== "expert") return;
+    if (state.mode === mode) return;
+    state.mode = mode;
+    if (typeof Storage !== "undefined" && typeof Storage.setScaleMode === "function") {
+      Storage.setScaleMode(mode);
+    }
+    syncModeButtons();
+    // 换难度会重开一轮，停掉正在播的语音
+    Speaker.stop();
+    // 正在出题/摆砝码/填重量时换难度：立刻按新难度重开一轮，已得钻石保留
+    if (state.phase === "intro" || state.phase === "balance" || state.phase === "ask") {
+      startRound();
+    }
+  }
+
   function startRound() {
     const my = ++runId;
     clearTimers();
     tipTimer = 0;
     hideTrayTip();
-    Speaker.stop();
     state.phase = "intro";
     state.helpBusy = false;
     state.flyBusy = false;
+    state.helpUsed = false;
+    state.wrongPicked = false;
     if (flyLayerEl) flyLayerEl.innerHTML = ""; // 清掉上一轮还没飞完的砝码
     state.items = [];
     state.leftTotal = 0;
@@ -171,13 +238,13 @@
 
     frame.classList.remove("is-balanced", "is-celebrate", "is-asking");
     if (badgeEl) badgeEl.classList.remove("is-visible", "is-light", "is-heavy");
-    askEl.classList.add("hidden");
+    closeAsk(true); // 新一轮直接收起，不播收起动画
     sumEl.classList.add("hidden");
     sumEl.innerHTML = "";
-    successEl.classList.add("hidden");
     if (optionsEl) optionsEl.innerHTML = "";
-    helpBtn.disabled = true;
+    hideHelp();
     trayEl.classList.add("is-locked");
+    hideTray();
     hintEl.textContent = "看好啦，水果要掉到左盘里了…";
 
     loads.left.innerHTML = "";
@@ -215,9 +282,14 @@
       .forEach((el) => el.classList.remove("is-dropping"));
     state.phase = "balance";
     state.helpBusy = false;
-    helpBtn.disabled = false;
+    showHelp(HELP_TEXT);
     trayEl.classList.remove("is-locked");
     renderTray(); // 水果落完，重新启用砝码按钮
+    showTray(); // 能用砝码了才把盒子亮出来
+    if (!trayGuideShown) {
+      trayGuideShown = true;
+      showTrayTip();
+    }
     hintEl.textContent = "左边盘子里有好吃的，右边放砝码，让天平平衡吧";
     updateBalance();
   }
@@ -305,6 +377,17 @@
     if (!trayTipEl) return;
     trayTipEl.classList.remove("is-visible");
     trayTipEl.setAttribute("aria-hidden", "true");
+  }
+
+  // 砝码盒只在「能放砝码」的平衡环节出现，其余环节淡出（保留占位，避免天平随显隐跳动）
+  function showTray() {
+    if (trayEl) trayEl.classList.remove("is-hidden");
+  }
+
+  function hideTray() {
+    if (!trayEl) return;
+    hideTrayTip();
+    trayEl.classList.add("is-hidden");
   }
 
   function showTrayTip() {
@@ -576,19 +659,22 @@
     renderPlaced();
     const targetBtn = loads.right.querySelector(`[data-id="${id}"]`);
 
-    if (fromRect && sourceBtn && targetBtn && !reduceMotion()) {
-      targetBtn.style.visibility = "hidden"; // 真身先隐身，等克隆落盘再现身
-      await flyWeight(sourceBtn, fromRect, targetBtn);
-      if (my !== runId || !root) return;
-      targetBtn.style.visibility = "";
-    } else if (my !== runId || !root) {
-      return;
+    try {
+      if (fromRect && sourceBtn && targetBtn && !reduceMotion()) {
+        targetBtn.style.visibility = "hidden"; // 真身先隐身，等克隆落盘再现身
+        await flyWeight(sourceBtn, fromRect, targetBtn);
+        if (my !== runId || !root) return;
+        targetBtn.style.visibility = "";
+      } else if (my !== runId || !root) {
+        return;
+      }
+      if (targetBtn) targetBtn.classList.add("is-landing");
+      Sound.play("weightIn");
+      shakePan(pans.right);
+      updateBalance(); // 砝码落到盘上，重量才作用到天平
+    } finally {
+      state.flyBusy = false; // 被求助或换轮作废时也要松开飞行锁
     }
-    if (targetBtn) targetBtn.classList.add("is-landing");
-    Sound.play("weightIn");
-    shakePan(pans.right);
-    state.flyBusy = false;
-    updateBalance(); // 砝码落到盘上，重量才作用到天平
   }
 
   // 取砝码：右盘 → 砝码盒。一取下天平立刻回倾，砝码变大飞回、落盒晃两下，其余砝码平滑重排
@@ -611,22 +697,26 @@
     updateBalance(); // 同样立即响应，不等到砝码落盒
     const targetBtn = trayWeightsEl.querySelector(`[data-id="${id}"]`);
 
-    if (fromRect && sourceBtn && targetBtn && !reduceMotion()) {
-      targetBtn.style.visibility = "hidden";
-      await flyWeight(sourceBtn, fromRect, targetBtn);
-      if (my !== runId || !root) return;
-      targetBtn.style.visibility = "";
-    } else if (my !== runId || !root) {
-      return;
+    try {
+      if (fromRect && sourceBtn && targetBtn && !reduceMotion()) {
+        targetBtn.style.visibility = "hidden";
+        await flyWeight(sourceBtn, fromRect, targetBtn);
+        if (my !== runId || !root) return;
+        targetBtn.style.visibility = "";
+      } else if (my !== runId || !root) {
+        return;
+      }
+      if (targetBtn) targetBtn.classList.add("is-landing");
+      Sound.play("weightOut");
+    } finally {
+      state.flyBusy = false; // 被求助或换轮作废时也要松开飞行锁
     }
-    if (targetBtn) targetBtn.classList.add("is-landing");
-    Sound.play("weightOut");
-    state.flyBusy = false;
   }
 
   // ---------- 平衡：进入填重量阶段 ----------
   function onBalanced() {
     state.phase = "ask";
+    hideTray(); // 填重量时用不到砝码盒
     hintEl.textContent = "砝码刚刚好！";
     Sound.play("balance");
     // 先说「砝码刚刚好」，说完再引导小朋友数一数砝码总重量
@@ -636,8 +726,8 @@
     later(() => {
       if (!root || state.phase !== "ask") return;
       frame.classList.add("is-asking");
-      askEl.classList.remove("hidden");
       renderOptions();
+      openAsk();
     }, 900);
   }
 
@@ -665,27 +755,34 @@
   async function helpBalance() {
     const my = ++runId;
     state.helpBusy = true;
+    state.helpUsed = true;
     helpBtn.disabled = true;
     Sound.play("help");
     playClip("helpBalance", "看仔细啦，我来帮你放砝码。");
-    // 先按整盒砝码算出一套能刚好平衡的组合，再把多放/少放的调整到位
-    const desired = findSubset(state.tray, state.leftTotal);
-    const desiredIds = new Set(desired.map((w) => w.id));
-    const extras = state.placed.filter((id) => !desiredIds.has(id));
+    try {
+      // 先按整盒砝码算出一套能刚好平衡的组合，再把多放/少放的调整到位
+      const desired = findSubset(state.tray, state.leftTotal);
+      const desiredIds = new Set(desired.map((w) => w.id));
+      const extras = state.placed.filter((id) => !desiredIds.has(id));
 
-    for (const id of extras) {
-      if (my !== runId || !root || state.phase !== "balance") return;
-      await removeWeight(id); // 等飞回砝码盒再取下一枚
-      await wait(140);
+      for (const id of extras) {
+        // 移除途中可能已经平衡并进入填重量：停止调整，但保留已摆好的砝码
+        if (my !== runId || !root || state.phase !== "balance") break;
+        await removeWeight(id); // 等飞回砝码盒再取下一枚
+        await wait(140);
+      }
+      for (const w of desired) {
+        if (my !== runId || !root || state.phase !== "balance") break;
+        if (!state.placed.includes(w.id)) await placeWeight(w.id); // 一枚落盘再飞下一枚
+        await wait(180);
+      }
+    } finally {
+      // 被新一轮或新的求助接管时状态归后者管理，只清理本次求助的锁
+      if (my === runId && root) {
+        state.helpBusy = false;
+        if (state.phase !== "done") helpBtn.disabled = false;
+      }
     }
-    for (const w of desired) {
-      if (my !== runId || !root || state.phase !== "balance") break;
-      if (!state.placed.includes(w.id)) await placeWeight(w.id); // 一枚落盘再飞下一枚
-      await wait(180);
-    }
-    if (my !== runId || !root) return;
-    state.helpBusy = false;
-    if (state.phase !== "done") helpBtn.disabled = false;
   }
 
   // ---------- 帮助：填重量阶段逐个累加 ----------
@@ -727,8 +824,9 @@
   async function helpCount() {
     const my = ++runId;
     state.helpBusy = true;
+    state.helpUsed = true;
     helpBtn.disabled = true;
-    askEl.classList.remove("hidden");
+    openAsk();
     Sound.play("help");
     playClip("helpCount", "我们一起来数一数砝码的重量吧。");
 
@@ -772,8 +870,26 @@
     if (state.phase !== "done") helpBtn.disabled = false;
   }
 
+  // 「帮帮我」只在可操作的环节出现：开场掉落、答对后和暂停时按需隐藏或变身为「我还想玩」
+  function showHelp(text, isAgain) {
+    if (!helpBtn) return;
+    helpBtn.textContent = text;
+    helpBtn.disabled = false;
+    helpBtn.classList.toggle("is-again", !!isAgain);
+    helpBtn.classList.remove("hidden");
+  }
+
+  function hideHelp() {
+    if (helpBtn) helpBtn.classList.add("hidden");
+  }
+
   function onHelp() {
-    if (!root || state.helpBusy) return;
+    // 与砝码飞行互斥：飞行途中求助会作废当前取放，等它落定再点
+    if (!root || state.helpBusy || state.flyBusy) return;
+    if (state.phase === "paused") {
+      startRound(); // 「我还想玩」：开始新一轮
+      return;
+    }
     if (state.phase === "balance") helpBalance();
     else if (state.phase === "ask") helpCount();
   }
@@ -804,8 +920,45 @@
     return [...set].sort(() => Math.random() - 0.5);
   }
 
+  // 选项卡的进出场：出现时舒展放大变清晰，收起时缩放变淡，动画结束后才真正 display:none
+  function openAsk() {
+    if (!askEl) return;
+    if (askCloseTimer) {
+      clearTimeout(askCloseTimer);
+      timers.delete(askCloseTimer);
+      askCloseTimer = 0;
+    }
+    askEl.classList.remove("hidden", "is-closing");
+    askEl.setAttribute("aria-hidden", "false");
+  }
+
+  function closeAsk(immediate) {
+    if (!askEl) return;
+    if (askCloseTimer) {
+      clearTimeout(askCloseTimer);
+      timers.delete(askCloseTimer);
+      askCloseTimer = 0;
+    }
+    askEl.classList.remove("is-closing");
+    if (immediate) {
+      askEl.classList.add("hidden");
+      askEl.setAttribute("aria-hidden", "true");
+      return;
+    }
+    if (askEl.classList.contains("hidden")) return;
+    askEl.classList.add("is-closing");
+    askEl.setAttribute("aria-hidden", "true");
+    askCloseTimer = later(() => {
+      askCloseTimer = 0;
+      if (!askEl) return;
+      askEl.classList.add("hidden");
+      askEl.classList.remove("is-closing");
+    }, 240);
+  }
+
   function renderOptions() {
     if (!optionsEl) return;
+    optionsEl.classList.remove("has-right"); // 新一轮清掉上一轮的「已选中」淡化状态
     optionsEl.innerHTML = makeOptions(state.leftTotal)
       .map(
         (v) =>
@@ -819,11 +972,13 @@
     const value = Number(btn.dataset.value);
     if (value === state.leftTotal && rightTotal() === state.leftTotal) {
       btn.classList.add("is-right");
-      onSuccess();
+      if (optionsEl) optionsEl.classList.add("has-right"); // 正确项高亮，其余选项变淡
+      onSuccess(btn);
       return;
     }
     // 选错：该项变灰锁定，鼓励孩子再数一数继续选，不一次性判输
     state.streak = 0;
+    state.wrongPicked = true;
     btn.disabled = true;
     btn.classList.add("is-wrong");
     Sound.play("wrong");
@@ -832,26 +987,261 @@
     hintEl.textContent = "再数一数吧";
   }
 
-  function onSuccess() {
+  function onSuccess(btn) {
     if (state.phase === "done") return;
     state.phase = "done";
     runId += 1; // 让还在进行的求助累加动画立刻停下
     state.helpBusy = false;
-    helpBtn.disabled = true;
+    hideHelp();
     sumEl.classList.add("hidden");
-    askEl.classList.add("hidden");
     Sound.play("correct");
     state.streak += 1;
     if (typeof Speaker !== "undefined" && typeof Speaker.correct === "function") {
       Speaker.correct(null, (host && host.name) || "", state.streak);
     }
-    successTextEl.textContent = `砝码一共重 ${state.leftTotal} ${UNIT}`;
-    successEl.classList.remove("hidden");
     hintEl.textContent = "太棒啦！天平平衡，重量也算对啦！";
     frame.classList.add("is-celebrate");
     later(() => {
       if (frame) frame.classList.remove("is-celebrate");
     }, 1700);
+    // 选项卡先留在原地：钻石从被点的选项处飞出，飞到位后再收起
+    const rect = btn ? btn.getBoundingClientRect() : null;
+    const origin = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : null;
+    // 奖励：本轮没用过「帮帮我」且一次答对，才从选项处飞出一颗钻石
+    if (!state.helpUsed && !state.wrongPicked) {
+      flyRewardDiamond(origin, () => {
+        closeAsk();
+        addRewardDiamond();
+      });
+    } else {
+      closeAsk();
+      later(startRound, 1200); // 没得钻石也自动进入下一轮
+    }
+  }
+
+  // ---------- 奖励：钻石计数与神秘礼物 ----------
+  function renderRewards() {
+    if (!rewardsEl) return;
+    rewardsEl.innerHTML = "";
+    rewardsEl.setAttribute("aria-label", `获得的钻石：${diamondCount} / 5`);
+    for (let i = 0; i < diamondCount; i++) {
+      const s = document.createElement("span");
+      s.className = "scale-reward";
+      s.textContent = "💎";
+      rewardsEl.appendChild(s);
+    }
+  }
+
+  // 已得钻石写回存储，退出/下次进入可以接着计数
+  function persistRewards() {
+    if (typeof Storage !== "undefined" && typeof Storage.setScaleStars === "function") {
+      Storage.setScaleStars(diamondCount);
+    }
+  }
+
+  function refreshGiftShelf() {
+    if (!giftBtnEl) return;
+    if (window.GiftMiniShelf) window.GiftMiniShelf.render(giftBtnEl);
+  }
+
+  // 点击缩略图：交给宿主打开礼物展柜（返回时保留天平进度）
+  function openGiftShelf() {
+    if (typeof Speaker !== "undefined") Speaker.stop();
+    if (host && typeof host.openGifts === "function") host.openGifts();
+  }
+
+  // 从答对选项处飞出一颗钻石到左上角，抵达后才计数（与认识时钟的星级动画一致）
+  // origin 是点击位置的中心点；抵达后执行 onArrive（收起选项卡并结算奖励）
+  function flyRewardDiamond(origin, onArrive) {
+    if (!rewardsEl || !origin || reduceMotion()) {
+      if (onArrive) onArrive();
+      return;
+    }
+    const rect = rewardsEl.getBoundingClientRect();
+    const toX = rect.left + rect.width / 2;
+    const toY = rect.top + rect.height / 2;
+    const fromX = origin.x;
+    const fromY = origin.y;
+    const star = document.createElement("div");
+    star.className = "star-pop star-fly scale-reward-fly";
+    star.textContent = "💎";
+    star.style.left = `${fromX - 32}px`;
+    star.style.top = `${fromY - 32}px`;
+    star.style.setProperty("--dx", `${toX - fromX}px`);
+    star.style.setProperty("--dy", `${toY - fromY}px`);
+    document.body.appendChild(star);
+    const gen = fxGen;
+    let done = false;
+    const arrive = () => {
+      if (done) return;
+      done = true;
+      star.remove();
+      if (gen === fxGen && root && state.phase === "done" && onArrive) onArrive();
+    };
+    star.addEventListener("animationend", arrive);
+    setTimeout(arrive, 1600); // 兜底：动画事件未触发时也能计数
+  }
+
+  function addRewardDiamond() {
+    diamondCount = Math.min(5, diamondCount + 1);
+    persistRewards();
+    renderRewards();
+    const last = rewardsEl && rewardsEl.lastElementChild;
+    if (last) last.classList.add("is-new");
+    if (diamondCount >= 5) {
+      // 集满 5 颗：停在「我还想玩」，等用户主动开始下一轮，同时播放收拢与礼物动画
+      state.phase = "paused";
+      showHelp(AGAIN_TEXT, true);
+      hintEl.textContent = "集满 5 颗钻石，送你一件神秘礼物！";
+      clearTimeout(rewardTimer);
+      rewardTimer = setTimeout(collectRewardDiamonds, 420);
+    } else {
+      later(startRound, 800); // 钻石飞到位后自动进入下一轮
+    }
+  }
+
+  // 5 颗钻石聚拢到计数区中心缩小消失，然后从消失处放飞礼物
+  async function collectRewardDiamonds() {
+    rewardTimer = 0;
+    if (!root || !rewardsEl || diamondCount < 5) return;
+    const gen = fxGen;
+    const rect = rewardsEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const animations = Array.from(rewardsEl.children).map((el) => {
+      const r = el.getBoundingClientRect();
+      const dx = cx - (r.left + r.width / 2);
+      const dy = cy - (r.top + r.height / 2);
+      return el.animate(
+        [
+          { transform: "translate(0,0) scale(1)", opacity: 1 },
+          { transform: `translate(${dx}px, ${dy}px) scale(0.2)`, opacity: 0 },
+        ],
+        { duration: 380, easing: "cubic-bezier(0.4, 0, 0.6, 1)", fill: "forwards" }
+      );
+    });
+    await Promise.all(animations.map((a) => a.finished.catch(() => {})));
+    if (gen !== fxGen || !root) return;
+    diamondCount = 0;
+    persistRewards();
+    renderRewards();
+    playGiftFlight(cx, cy);
+  }
+
+  // 🎁 从钻石消失处冒出 -> 落到屏幕中间 -> 🎈 接住 -> 一起飞向右上角礼物缩略图
+  async function playGiftFlight(startX, startY) {
+    if (!root) return;
+    if (giftFlight || !giftBtnEl) {
+      receiveGift(); // 已有动画在跑时直接发放，避免礼物丢失
+      return;
+    }
+    const el = document.createElement("div");
+    el.className = "scale-gift-flight";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML =
+      '<span class="scale-gift-balloon">🎈</span><span class="scale-gift-emoji">🎁</span>';
+    document.body.appendChild(el);
+    const balloon = el.querySelector(".scale-gift-balloon");
+    const flight = { el, animations: [] };
+    giftFlight = flight;
+    const gen = fxGen;
+    const pose = (p, s = 1, r = 0) =>
+      `translate(${p.x}px, ${p.y}px) scale(${s}) rotate(${r}deg)`;
+    const animate = (target, keyframes, options) => {
+      const a = target.animate(keyframes, { fill: "forwards", ...options });
+      flight.animations.push(a);
+      return a.finished;
+    };
+    const start = { x: startX, y: startY };
+    // 落到屏幕中段再接住，避免整个动画挤在顶部一条窄带里
+    const caught = {
+      x: Math.min(window.innerWidth - 40, startX + Math.min(120, window.innerWidth * 0.26)),
+      y: window.innerHeight * 0.52,
+    };
+    const active = () => gen === fxGen && giftFlight === flight;
+    try {
+      // 1) 冒出并自由下落
+      await animate(
+        el,
+        [
+          { transform: pose(start, 0.4, 0), opacity: 0 },
+          {
+            transform: pose({ x: start.x, y: start.y + 10 }, 1, -6),
+            opacity: 1,
+            offset: 0.18,
+          },
+          { transform: pose(caught, 1, 5), opacity: 1 },
+        ],
+        { duration: 760, easing: "cubic-bezier(0.45, 0.05, 0.8, 0.5)" }
+      );
+      if (!active()) return;
+      // 2) 气球打开，礼物先向下顿一下再被接住
+      await Promise.all([
+        animate(
+          el,
+          [
+            { transform: pose(caught, 1, 5), opacity: 1 },
+            { transform: pose({ x: caught.x, y: caught.y + 12 }, 1.04, 2), opacity: 1, offset: 0.5 },
+            { transform: pose(caught, 1, 0), opacity: 1 },
+          ],
+          { duration: 300, easing: "ease-out" }
+        ),
+        animate(
+          balloon,
+          [
+            { transform: "translate(-50%, -50%) scale(0)", opacity: 0 },
+            { transform: "translate(-50%, -50%) scale(1.15)", opacity: 1, offset: 0.7 },
+            { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+          ],
+          { duration: 300, easing: "ease-out" }
+        ),
+      ]);
+      if (!active()) return;
+      // 3) 顺着气球上飘一下，再飞向右上角缩略图并缩小消失
+      const tr = giftBtnEl.getBoundingClientRect();
+      const target = { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 };
+      const drift = { x: Math.min(window.innerWidth - 40, caught.x + 18), y: caught.y - 42 };
+      const middle = { x: (drift.x + target.x) / 2, y: (drift.y + target.y) / 2 - 16 };
+      await animate(
+        el,
+        [
+          { transform: pose(caught, 1, 0), opacity: 1 },
+          { transform: pose(drift, 1.02, 4), opacity: 1, offset: 0.28 },
+          { transform: pose(middle, 0.7, -2), opacity: 1, offset: 0.68 },
+          { transform: pose(target, 0.3, 0), opacity: 0 },
+        ],
+        { duration: 1150, easing: "cubic-bezier(0.4, 0, 0.2, 1)" }
+      );
+      if (!active()) return;
+      receiveGift();
+    } catch (e) {
+      /* 取消时 finished Promise 会 reject，由 finally 清理 */
+    } finally {
+      el.remove();
+      if (giftFlight === flight) giftFlight = null;
+    }
+  }
+
+  // 礼物飞入橱窗：登记一件神秘礼物、刷新缩略图并播报
+  function receiveGift() {
+    try {
+      const giftName = (host && host.mysteryGiftName) || "神秘礼物";
+      if (typeof Storage !== "undefined" && Storage.addGifts) Storage.addGifts([giftName]);
+    } catch (e) {
+      /* 忽略存储异常，动画照常结束 */
+    }
+    refreshGiftShelf();
+    if (giftBtnEl) {
+      giftBtnEl.classList.remove("is-receiving");
+      void giftBtnEl.offsetWidth;
+      giftBtnEl.classList.add("is-receiving");
+      setTimeout(() => giftBtnEl && giftBtnEl.classList.remove("is-receiving"), 520);
+    }
+    if (typeof Speaker !== "undefined" && Speaker.playMysteryGiftFly) {
+      Speaker.playMysteryGiftFly();
+    }
   }
 
   // ---------- 欢迎语与资源预载 ----------
@@ -918,6 +1308,8 @@
     state.placed = [];
     state.tilt = -MAX_TILT;
     state.streak = 0;
+    state.helpUsed = false;
+    state.wrongPicked = false;
     state.helpBusy = false;
     state.flyBusy = false;
     state.audioSet = new Set(window.SCALE_AUDIO || []);
@@ -925,14 +1317,37 @@
     state.entryActivated = false;
     runId = 0;
     clearTimers();
+    giftFlight = null;
+    fxGen += 1;
+    clearTimeout(rewardTimer);
+    rewardTimer = 0;
+    diamondCount =
+      typeof Storage !== "undefined" && typeof Storage.scaleStars === "function"
+        ? Storage.scaleStars()
+        : 0;
+    state.mode =
+      typeof Storage !== "undefined" && typeof Storage.scaleMode === "function"
+        ? Storage.scaleMode()
+        : "basic";
 
     container.innerHTML = `
       <div class="scale-stage">
         <header class="scale-topbar">
-          <button type="button" class="scale-back">返回</button>
+          <div class="scale-topbar-row">
+            <button type="button" class="scale-back">返回</button>
+            <div class="scale-mode" role="group" aria-label="选择难度">
+              <button type="button" data-mode="basic" class="active">入门</button>
+              <button type="button" data-mode="advanced">进阶</button>
+              <button type="button" data-mode="expert">高手</button>
+            </div>
+          </div>
+          <div class="scale-topbar-row">
+            <span class="scale-rewards" role="status" aria-label="获得的钻石"></span>
+            <button type="button" class="scale-gift" aria-label="打开礼物橱窗"></button>
+          </div>
         </header>
         <main class="scale-main">
-          <div class="scale-tray">
+          <div class="scale-tray is-hidden">
             <div class="scale-weights-wrap">
               <div class="scale-weights"></div>
               <div class="scale-tray-tip" role="status" aria-hidden="true">点一下盒子里的砝码，把它放到天平右边的托盘里吧！</div>
@@ -1010,26 +1425,18 @@
                 </div>
               </div>
             </div>
-            <div class="scale-ask hidden" role="group" aria-label="选择砝码总重量">
+            <div class="scale-ask hidden" role="group" aria-label="选择砝码总重量" aria-hidden="true">
               <p class="scale-ask-title">砝码总共的重量是？</p>
               <div class="scale-options"></div>
             </div>
           </div>
           <div class="scale-help-bar">
-            <button type="button" class="scale-help">💡 帮帮我</button>
+            <button type="button" class="scale-help hidden">💡 帮帮我</button>
           </div>
         </main>
         <p class="scale-hint" aria-live="polite">左边盘子里有好吃的，右边放砝码，让天平平衡吧</p>
         <div class="scale-fly-layer" aria-hidden="true"></div>
         <div class="scale-sum hidden" role="status" aria-live="polite"></div>
-        <div class="scale-success hidden">
-          <div class="scale-success-card" role="dialog" aria-modal="true" aria-label="答对啦">
-            <div class="scale-success-emoji" aria-hidden="true">🎉</div>
-            <p class="scale-success-title">答对啦！</p>
-            <p class="scale-success-text"></p>
-            <button type="button" class="scale-again">再来一次</button>
-          </div>
-        </div>
       </div>`;
 
     root = container.firstElementChild;
@@ -1042,8 +1449,6 @@
     askEl = root.querySelector(".scale-ask");
     optionsEl = root.querySelector(".scale-options");
     sumEl = root.querySelector(".scale-sum");
-    successEl = root.querySelector(".scale-success");
-    successTextEl = root.querySelector(".scale-success-text");
     loads.left = root.querySelector(".scale-pan-left .scale-load");
     loads.right = root.querySelector(".scale-pan-right .scale-load");
     pans.left = root.querySelector(".scale-pan-left");
@@ -1051,9 +1456,18 @@
     flyLayerEl = root.querySelector(".scale-fly-layer");
     badgeEl = root.querySelector(".scale-badge");
     dialNeedle = root.querySelector("#scale-dial-needle");
+    rewardsEl = root.querySelector(".scale-rewards");
+    giftBtnEl = root.querySelector(".scale-gift");
+    renderRewards();
+    refreshGiftShelf();
+    syncModeButtons();
 
     root.querySelector(".scale-back").addEventListener("click", () => {
       if (host && typeof host.back === "function") host.back();
+    });
+    giftBtnEl.addEventListener("click", openGiftShelf);
+    root.querySelectorAll(".scale-mode button").forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
     });
     root.addEventListener("click", onRootClick, true);
     helpBtn.addEventListener("click", onHelp);
@@ -1082,7 +1496,6 @@
       const btn = e.target.closest(".scale-option");
       if (btn) chooseOption(btn);
     });
-    root.querySelector(".scale-again").addEventListener("click", startRound);
 
     if (typeof ResizeObserver === "function") {
       resizeObserver = new ResizeObserver(onResize);
@@ -1096,10 +1509,6 @@
     preloadResources().then(() => {
       if (!root || !host) return; // 加载期间已经返回大厅
       startRound();
-      if (!trayGuideShown) {
-        trayGuideShown = true;
-        showTrayTip();
-      }
       requestAnimationFrame(() => {
         layoutPans();
         if (frame) frame.classList.add("is-ready");
@@ -1111,6 +1520,15 @@
   function unmount() {
     runId += 1;
     clearTimers();
+    fxGen += 1; // 作废进行中的钻石收拢与礼物动画
+    clearTimeout(rewardTimer);
+    rewardTimer = 0;
+    if (giftFlight) {
+      giftFlight.animations.forEach((a) => a.cancel());
+      giftFlight.el.remove();
+      giftFlight = null;
+    }
+    document.querySelectorAll(".scale-gift-flight").forEach((el) => el.remove());
     if (resizeObserver) {
       resizeObserver.disconnect();
       resizeObserver = null;
@@ -1130,13 +1548,13 @@
     askEl = null;
     optionsEl = null;
     sumEl = null;
-    successEl = null;
-    successTextEl = null;
     loads = { left: null, right: null };
     pans = { left: null, right: null };
     flyLayerEl = null;
     badgeEl = null;
     dialNeedle = null;
+    rewardsEl = null;
+    giftBtnEl = null;
     state.audioSet = new Set();
     state.audioPrimed = false;
     state.entryActivated = false;
@@ -1148,6 +1566,8 @@
   (window.ActivityModules = window.ActivityModules || {}).scale = {
     mount,
     unmount,
+    // 从礼物展柜回到活动时由宿主调用，重新读取礼物并刷新缩略图
+    refresh: refreshGiftShelf,
     // 恢复预览后由「欢迎回来」的点击触发，播放进入问候语
     activate: playEntry,
   };

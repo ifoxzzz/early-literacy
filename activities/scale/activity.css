@@ -44,27 +44,37 @@
   z-index: 10;
   flex: none;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: calc(10px + env(safe-area-inset-top)) clamp(12px, 3.5vw, 24px) 0;
+}
+
+/* 两行：第一行返回 + 难度，第二行钻石 + 礼物缩略图（布局同认识时钟） */
+.scale-topbar-row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top)) clamp(12px, 3.5vw, 24px) 0;
 }
 
 .scale-back,
 .scale-help {
-  border: 2px solid #ffd9a8;
-  border-radius: 999px;
-  background: rgba(255, 252, 243, 0.92);
-  color: #8a6a3e;
-  padding: 6px 16px;
   font-family: inherit;
-  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
-  font-weight: 600;
-  box-shadow: 0 2px 0 #e8c896;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+/* 返回按钮：与认识时钟的返回按钮同尺寸、同米白胶囊 */
+.scale-back {
+  padding: 6px 18px;
+  border: 2px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.88);
+  color: #8a6a3e;
+  font-size: calc(clamp(14px, 3vmin, 18px) * var(--fs));
+  box-shadow: 0 2px 0 #e8c896;
 }
 
 /* 天平下方的那块空间：按钮在此基础上再上移自身高度的 3 倍 */
@@ -84,15 +94,182 @@
   flex: none;
   margin: 0;
   transform: translateY(-300%);
-  border-color: #f0c98a;
+  padding: 6px 16px;
+  border: 2px solid #f0c98a;
+  border-radius: 999px;
   background: linear-gradient(180deg, #fff4d8, #ffe6b0);
   color: #8a5a1e;
+  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
+  font-weight: 600;
   box-shadow: 0 2px 0 #e2b46b;
+}
+
+/* 集满 5 颗后的「我还想玩」：参考认识时钟的读数牌，做成更大的暖色胶囊 */
+.scale-help.is-again {
+  padding: 6px clamp(18px, 5vw, 34px);
+  border: 3px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.9);
+  color: #7a5a2e;
+  font-size: calc(clamp(20px, 4.4vmin, 32px) * var(--fs));
+  font-weight: 700;
+  box-shadow: 0 4px 0 rgba(232, 200, 150, 0.9);
+}
+
+.scale-help.is-again:active:not(:disabled) {
+  transform: translateY(calc(-300% + 3px));
+  box-shadow: 0 1px 0 rgba(232, 200, 150, 0.9);
 }
 
 .scale-back:active {
   transform: translateY(2px);
   box-shadow: none;
+}
+
+/* 难度胶囊：入门|进阶|高手（选中用薄荷绿，与认识时钟一致） */
+.scale-mode {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 2px solid #ffd9a8;
+  border-radius: 999px;
+  background: rgba(255, 252, 243, 0.92);
+  box-shadow: 0 2px 0 #e8c896;
+}
+
+.scale-mode button {
+  border: none;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: transparent;
+  color: #8a6a3e;
+  font-family: inherit;
+  font-size: calc(clamp(13px, 2.8vmin, 17px) * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scale-mode button.active {
+  background: #63b7a3;
+  color: #fff;
+  box-shadow: 0 2px 0 #3f8c7a;
+}
+
+/* 奖励：没求助且一次答对得 1 颗钻石，集满 5 颗换一件神秘礼物 */
+.scale-rewards {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 26px; /* 与认识时钟一致：空着也留出一格，钻石才有明确的落点 */
+  min-height: 24px;
+  font-size: calc(clamp(16px, 4vmin, 24px) * var(--fs));
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.scale-reward {
+  display: inline-block;
+  line-height: 1;
+}
+
+/* 从答对选项飞向左上角的钻石：沿用答题页 starFly，仅把尺寸调小一点 */
+.scale-reward-fly.star-pop {
+  font-size: clamp(34px, 8vmin, 52px);
+}
+
+.scale-reward.is-new {
+  animation: scale-reward-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes scale-reward-pop {
+  0% {
+    transform: scale(0.2);
+  }
+  60% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 右上角礼物橱窗缩略图：比答题页的小一号，避免挤压天平 */
+.scale-gift {
+  --gms-size: clamp(34px, 7vmin, 44px);
+  display: block;
+  cursor: pointer;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 缩略图内部仍由 .gift-mini-shelf 负责视觉；补回被按钮默认样式覆盖的边框与底色 */
+.scale-gift.gift-mini-shelf {
+  padding: var(--gms-pad);
+  border: 1.5px solid #e6c68f;
+  background: linear-gradient(155deg, #fffdf6 0%, #f9ecd2 58%, #f3dfb8 100%);
+}
+
+.scale-gift:active {
+  transform: scale(0.94);
+}
+
+/* 礼物飞入缩略图时的接收反馈 */
+.scale-gift.is-receiving {
+  animation: scale-gift-receive 0.5s ease;
+}
+
+@keyframes scale-gift-receive {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 神秘礼物从钻石处飞向橱窗的浮层 */
+.scale-gift-flight {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.scale-gift-emoji,
+.scale-gift-balloon {
+  position: absolute;
+  left: 0;
+  display: block;
+  line-height: 1;
+  user-select: none;
+  filter: drop-shadow(0 3px 3px rgba(93, 64, 40, 0.22));
+}
+
+.scale-gift-emoji {
+  top: 0;
+  transform: translate(-50%, -50%);
+  font-size: calc(clamp(34px, 8vmin, 44px) * var(--fs));
+}
+
+/* 气球先在礼物下方藏着，第二阶段打开时再弹出 */
+.scale-gift-balloon {
+  top: -40px;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0);
+  transform-origin: 50% 80%;
+  font-size: calc(clamp(46px, 11vmin, 60px) * var(--fs));
+  will-change: transform, opacity;
 }
 
 .scale-help:active:not(:disabled) {
@@ -711,6 +888,12 @@
   opacity: 0.72;
 }
 
+/* 只在能放砝码的平衡环节露出来：掉落、填重量、暂停时淡出，但保留占位避免天平跳动 */
+.scale-tray.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .scale-tray.is-locked .scale-weight {
   pointer-events: none;
   cursor: default;
@@ -801,7 +984,13 @@
   border: 3px solid #8fd0c2;
   border-radius: 18px;
   background: linear-gradient(180deg, #f3fffb, #dff5ee);
-  animation: scale-ask-in 0.3s ease-out both;
+  animation: scale-ask-in 0.32s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+
+/* 收起：缩放变淡，动画结束后由 closeAsk() 再加回 hidden */
+.scale-ask.is-closing {
+  animation: scale-ask-out 0.22s ease-in forwards;
+  pointer-events: none;
 }
 
 /* 屏幕够高时把数字框放到天平上方，避免挡住可爱的底座 */
@@ -815,11 +1004,22 @@
 @keyframes scale-ask-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 12px) scale(0.96);
+    transform: translate(-50%, 10px) scale(0.86);
   }
   to {
     opacity: 1;
     transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes scale-ask-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.82);
   }
 }
 
@@ -915,9 +1115,42 @@
   color: #e2fff2;
 }
 
+/* 鼠标停在已选对的选项上时也保持绿色，不被 hover 的橙色盖掉 */
+.scale-option.is-right:hover:not(:disabled) {
+  border-color: #4fa38f;
+  background: linear-gradient(180deg, #8fd9bd, #57b28e);
+}
+
+/* 选中正确答案：正确项放大并带绿色光晕，其余没选过的选项变淡（保持橙色，区别于选错的灰） */
+.scale-options.has-right .scale-option.is-right {
+  animation: scale-option-right 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  box-shadow: 0 0 0 3px rgba(87, 178, 142, 0.42), 0 6px 14px rgba(79, 163, 143, 0.3);
+}
+
+@keyframes scale-option-right {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+.scale-options.has-right .scale-option:not(.is-right):not(.is-wrong) {
+  opacity: 0.34;
+}
+
+/* 选错：真正变灰（不是变淡的橙色），并在正确答案揭晓后仍保持这个灰色以示区别 */
 .scale-option.is-wrong {
-  opacity: 0.42;
+  opacity: 0.68;
+  border-color: #c9bfae;
+  background: linear-gradient(180deg, #ded7cb, #cbc2b2);
+  color: #fff;
   animation: scale-option-wrong 0.4s ease;
+}
+
+.scale-option.is-wrong .scale-option-unit {
+  color: #f6f1e7;
 }
 
 @keyframes scale-option-wrong {
@@ -1033,99 +1266,6 @@
 }
 
 /* ---------- 答对 ---------- */
-.scale-success {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(255, 249, 236, 0.78);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  animation: scale-fade-in 0.25s ease both;
-}
-
-@keyframes scale-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.scale-success-card {
-  width: min(90%, 420px);
-  padding: 22px 24px;
-  border: 3px solid #e6c68f;
-  border-radius: 24px;
-  background: linear-gradient(160deg, #fffdf6, #fdf1d8);
-  box-shadow: 0 10px 0 #e2c795, 0 20px 50px rgba(176, 128, 52, 0.22);
-  text-align: center;
-  animation: scale-card-in 0.4s cubic-bezier(0.34, 1.4, 0.64, 1) both;
-}
-
-@keyframes scale-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.86);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.scale-success-emoji {
-  font-size: clamp(48px, 12vmin, 76px);
-  line-height: 1;
-  animation: scale-emoji-bounce 1s ease-in-out infinite;
-}
-
-@keyframes scale-emoji-bounce {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-4deg);
-  }
-  50% {
-    transform: translateY(-8px) rotate(5deg);
-  }
-}
-
-.scale-success-title {
-  margin: 8px 0 4px;
-  color: #d1603d;
-  font-size: calc(clamp(24px, 6vmin, 34px) * var(--fs));
-  font-weight: 800;
-}
-
-.scale-success-text {
-  margin: 0 0 16px;
-  color: #8a6a3e;
-  font-size: calc(clamp(16px, 3.8vmin, 22px) * var(--fs));
-}
-
-.scale-again {
-  border: none;
-  border-radius: 999px;
-  padding: 10px 28px;
-  background: #f2a541;
-  color: #fff;
-  font-family: inherit;
-  font-weight: 800;
-  font-size: calc(clamp(16px, 3.8vmin, 21px) * var(--fs));
-  box-shadow: 0 4px 0 #d18a2e;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.scale-again:active {
-  transform: translateY(2px);
-  box-shadow: none;
-}
-
 /* 答对时让天平轻轻庆祝一下 */
 .scale-frame.is-celebrate .scale-pivot {
   animation: scale-pivot-glow 0.9s ease;
@@ -1248,9 +1388,6 @@
   .scale-sum,
   .scale-sum-chip.is-add,
   .scale-sum-total b.is-pop,
-  .scale-success,
-  .scale-success-card,
-  .scale-success-emoji,
   .scale-frame.is-celebrate .scale-pivot,
   .scale-frame.is-celebrate .scale-item {
     animation: none !important;

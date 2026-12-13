@@ -77,25 +77,23 @@
   box-shadow: 0 2px 0 #e8c896;
 }
 
-/* 天平下方的那块空间：按钮在此基础上再上移自身高度的 3 倍 */
+/* 求助/再来一轮按钮层：绝对定位在天平画框内，
+   顶边取底座（含落地投影）下沿，任何尺寸下都不会压到天平 */
 .scale-help-bar {
-  position: relative;
-  z-index: 8; /* 按钮移到天平画层上方后，仍要压住画层接收点击 */
-  flex: 0 0 clamp(56px, 9%, 100px);
-  min-height: 0;
+  position: absolute;
+  left: 50%;
+  /* 底座下沿 = 支点高度(58%) + 支架高度(31.64%) × (1 - 25%) */
+  top: calc(58% + 31.64% * 0.75 + 4px);
+  z-index: 8;
+  transform: translateX(-50%);
   display: flex;
-  align-items: center;
   justify-content: center;
-  /* 小号「帮帮我」的估算高度：字号×1.2 + 上下 padding 12 + 边框 4 */
-  --help-h: calc(clamp(13px, 2.8vmin, 17px) * 1.2 + 16px);
 }
 
-/* 百分比 translateY 以按钮自身高度为基准，-300% 即上移 3 个按钮高度 */
+/* 按钮本身不再上移，直接坐在底座下方 */
 .scale-help {
-  align-self: center;
   flex: none;
   margin: 0;
-  transform: translateY(-300%);
   padding: 6px 16px;
   border: 2px solid #f0c98a;
   border-radius: 999px;
@@ -117,13 +115,10 @@
   font-size: calc(clamp(20px, 4.4vmin, 32px) * var(--fs));
   font-weight: 700;
   box-shadow: 0 4px 0 rgba(232, 200, 150, 0.9);
-  /* 按小号按钮的高度上移，而不是按自己的高度算：
-     否则变高后会多飘上去一大截，压到天平支架 */
-  transform: translateY(calc(-3 * var(--help-h)));
 }
 
 .scale-help.is-again:active:not(:disabled) {
-  transform: translateY(calc(-3 * var(--help-h) + 3px));
+  transform: translateY(2px);
   box-shadow: 0 1px 0 rgba(232, 200, 150, 0.9);
 }
 
@@ -277,14 +272,13 @@
 }
 
 .scale-help:active:not(:disabled) {
-  transform: translateY(calc(-300% + 2px));
+  transform: translateY(2px);
   box-shadow: none;
 }
 
 .scale-help:disabled {
   opacity: 0.5;
   cursor: default;
-  transform: translateY(-300%);
   box-shadow: 0 2px 0 #e2b46b;
 }
 
@@ -323,6 +317,8 @@
   flex-direction: column;
   gap: clamp(6px, 1.4vh, 12px);
   padding: 2px clamp(10px, 3vw, 24px); /* 底部间距由 .scale-hint 的 margin 提供 */
+  /* 给底座下方的按钮留出与原来相同的呼吸空间，同时保持天平画框尺寸不变 */
+  padding-bottom: clamp(56px, 9%, 100px);
 }
 
 .scale-board {
@@ -891,8 +887,9 @@
   opacity: 0.72;
 }
 
-/* 只在能放砝码的平衡环节露出来：掉落、填重量、暂停时淡出，但保留占位避免天平跳动 */
-.scale-tray.is-hidden {
+/* 只在能放砝码的平衡环节露出来：掉落、填重量、暂停时盒子淡出，
+   托盘区域本身保留（填重量的选项卡要占用这块不压天平的位置） */
+.scale-tray.is-hidden .scale-weights-wrap {
   opacity: 0;
   pointer-events: none;
 }
@@ -905,6 +902,7 @@
 .scale-weights-wrap {
   position: relative;
   flex: none;
+  transition: opacity 0.2s ease;
 }
 
 /* 与水果名称气泡同款的紫色半透明毛玻璃胶囊，悬在砝码盒正上方 */
@@ -975,15 +973,18 @@
 }
 
 /* ---------- 填重量的数字框 ---------- */
+/* 挂在砝码盒所在的托盘区域里居中，填重量时砝码盒正好隐藏，
+   选项卡因此永远出现在天平之外，不会压住天平 */
 .scale-ask {
   position: absolute;
   left: 50%;
-  bottom: 2%;
+  top: 50%;
   z-index: 14;
   width: fit-content;
-  max-width: 94%;
+  max-width: min(92vw, 420px);
   padding: 8px 14px 10px;
-  transform: translateX(-50%);
+  --ask-x: -50%;
+  transform: translate(var(--ask-x), -50%);
   border: 3px solid #8fd0c2;
   border-radius: 18px;
   background: linear-gradient(180deg, #f3fffb, #dff5ee);
@@ -1001,33 +1002,25 @@
   pointer-events: none;
 }
 
-/* 屏幕够高时把数字框放到天平上方，避免挡住可爱的底座 */
-@media (min-height: 620px), (orientation: landscape) and (max-height: 660px) {
-  .scale-ask {
-    top: 0;
-    bottom: auto;
-  }
-}
-
 @keyframes scale-ask-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 10px) scale(0.86);
+    transform: translate(var(--ask-x, -50%), calc(-50% + 10px)) scale(0.86);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translate(var(--ask-x, -50%), -50%) scale(1);
   }
 }
 
 @keyframes scale-ask-out {
   from {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
+    transform: translate(var(--ask-x, -50%), -50%) scale(1);
   }
   to {
     opacity: 0;
-    transform: translate(-50%, 6px) scale(0.82);
+    transform: translate(var(--ask-x, -50%), calc(-50% + 6px)) scale(0.82);
   }
 }
 
@@ -1038,19 +1031,19 @@
 @keyframes scale-shake {
   0%,
   100% {
-    transform: translateX(-50%);
+    transform: translate(var(--ask-x, -50%), -50%);
   }
   20% {
-    transform: translateX(calc(-50% - 8px));
+    transform: translate(calc(var(--ask-x, -50%) - 8px), -50%);
   }
   40% {
-    transform: translateX(calc(-50% + 7px));
+    transform: translate(calc(var(--ask-x, -50%) + 7px), -50%);
   }
   60% {
-    transform: translateX(calc(-50% - 5px));
+    transform: translate(calc(var(--ask-x, -50%) - 5px), -50%);
   }
   80% {
-    transform: translateX(calc(-50% + 3px));
+    transform: translate(calc(var(--ask-x, -50%) + 3px), -50%);
   }
 }
 
@@ -1369,6 +1362,8 @@
     flex-direction: row;
     align-items: stretch;
     gap: 10px;
+    /* 横屏主区是左右排列，按钮层不占布局高度，无需再留底部空白 */
+    padding-bottom: 2px;
   }
 
   .scale-board {
@@ -1393,12 +1388,17 @@
     row-gap: 2px;
   }
 
-  /* 横屏时主区是左右排列，帮帮我所在区域改为绝对定位，仍然落在天平下方 */
-  .scale-help-bar {
-    position: absolute;
+  /* 矮横屏里底座到提示语之间空间有限，放大版「我还想玩」也要塞得下 */
+  .scale-help.is-again {
+    padding: 3px 16px;
+    border-width: 2px;
+    font-size: calc(clamp(16px, 3.6vmin, 24px) * var(--fs));
+  }
+
+  /* 横屏时托盘只是左侧一条窄栏，选项卡贴着托盘左边向右展开，避免超出屏幕 */
+  .scale-ask {
+    --ask-x: 0;
     left: 0;
-    right: 0;
-    bottom: 0;
   }
 }
 

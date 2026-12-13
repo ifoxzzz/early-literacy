@@ -1425,6 +1425,10 @@
               <div class="scale-weights"></div>
               <div class="scale-tray-tip" role="status" aria-hidden="true">点一下盒子里的砝码，把它放到天平右边的托盘里吧！</div>
             </div>
+            <div class="scale-ask hidden" role="group" aria-label="选择砝码总重量" aria-hidden="true">
+              <p class="scale-ask-title">砝码总共的重量是？</p>
+              <div class="scale-options"></div>
+            </div>
           </div>
           <div class="scale-board">
             <div class="scale-frame">
@@ -1498,13 +1502,9 @@
                 </div>
               </div>
             </div>
-            <div class="scale-ask hidden" role="group" aria-label="选择砝码总重量" aria-hidden="true">
-              <p class="scale-ask-title">砝码总共的重量是？</p>
-              <div class="scale-options"></div>
+            <div class="scale-help-bar">
+              <button type="button" class="scale-help hidden">💡 帮帮我</button>
             </div>
-          </div>
-          <div class="scale-help-bar">
-            <button type="button" class="scale-help hidden">💡 帮帮我</button>
           </div>
         </main>
         <p class="scale-hint" aria-live="polite">左边盘子里有好吃的，右边放砝码，让天平平衡吧</p>

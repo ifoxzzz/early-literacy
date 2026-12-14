@@ -265,6 +265,24 @@ const Speaker = {
     return true;
   },
 
+  // 进入「我的小超市」活动：播报「XXX，欢迎来我的小超市！」
+  marketWelcomeFile(name) {
+    if (this.hasUserAudio(name)) {
+      const rel = `${this.userDir(name)}marketWelcome.mp3`;
+      if (window.ASSET_HASH && window.ASSET_HASH[rel]) return this.audioUrl(rel);
+    }
+    const rel = "phrases/marketWelcome.mp3";
+    if (window.ASSET_HASH && window.ASSET_HASH[rel]) return this.audioUrl(rel);
+    return null;
+  },
+
+  playMarketWelcome(name, onDone) {
+    const url = this.marketWelcomeFile(name);
+    if (!url) return false;
+    this.play([url], onDone);
+    return true;
+  },
+
   // 整字一笔不差地临摹完成：表扬「XXX小朋友，写得真棒！」
   playWritingPraise(name) {
     this.play([this.phraseFile("writePraise", name)]);

@@ -54,4 +54,12 @@
     icon: "🌍",
     desc: "认识太阳、地球、月亮",
   });
+
+  // 我的小超市：顾客进店点单，挑商品、算总价
+  ActivityRegistry.register({
+    id: "market",
+    name: "我的小超市",
+    icon: "🏪",
+    desc: "挑商品，算价钱",
+  });
 })();

@@ -103,6 +103,7 @@ const Storage = {
     localStorage.removeItem(this.giftLogKey(id));
     localStorage.removeItem(this.scaleStarsKey(id));
     localStorage.removeItem(this.scaleModeKey(id));
+    localStorage.removeItem(this.marketModeKey(id));
     // 拼音、注解开关也按小朋友保存，删除时一并清理
     this.USER_PREF_KEYS.forEach((k) => localStorage.removeItem(this.prefKey(k, id)));
     if (this.currentId() === id) localStorage.removeItem(this.CURRENT_KEY);
@@ -211,6 +212,10 @@ const Storage = {
 
   scaleModeKey(id) {
     return `early-literacy-scale-mode:${id || this.currentId()}`;
+  },
+
+  marketModeKey(id) {
+    return `early-literacy-market-mode:${id || this.currentId()}`;
   },
 
   traceCountKey(id) {
@@ -379,6 +384,18 @@ const Storage = {
   setScaleMode(v, id) {
     const mode = v === "advanced" || v === "expert" ? v : "basic";
     localStorage.setItem(this.scaleModeKey(id), mode);
+    return mode;
+  },
+
+  // 我的小超市：当前难度（入门 basic / 进阶 advanced / 高手 expert）
+  marketMode(id) {
+    const v = localStorage.getItem(this.marketModeKey(id));
+    return v === "advanced" || v === "expert" ? v : "basic";
+  },
+
+  setMarketMode(v, id) {
+    const mode = v === "advanced" || v === "expert" ? v : "basic";
+    localStorage.setItem(this.marketModeKey(id), mode);
     return mode;
   },
 

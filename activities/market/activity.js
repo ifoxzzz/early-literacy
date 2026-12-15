@@ -793,7 +793,11 @@
   function positionBubble() {
     if (!bubbleEl || !avatarEl) return;
     const rect = avatarEl.getBoundingClientRect();
-    bubbleEl.style.left = `${rect.left + rect.width / 2}px`;
+    // 气泡以头像中心为基准居中，但左右各留 8px 边距，避免加宽后超出视口
+    const half = bubbleEl.offsetWidth / 2;
+    const cx = rect.left + rect.width / 2;
+    const left = Math.max(8 + half, Math.min(window.innerWidth - 8 - half, cx));
+    bubbleEl.style.left = `${left}px`;
     // 气泡贴着头像上方展开，顶部空间不足时往下收，避免超出视口
     const height = bubbleEl.offsetHeight;
     bubbleEl.style.top = `${Math.max(8, rect.top - height - 10)}px`;
@@ -829,7 +833,8 @@
 
   function renderOrder() {
     if (!orderEl) return;
-    // 未选的排上面，已选的排下面
+    // 未选的排上面一组，已选的排下面一组，两组之间用整行虚线分隔；
+    // 每组内部靠加宽气泡 + 紧凑卡片让一行尽量多放物品
     const items = state.order.slice().sort((a, b) => {
       const ap = state.picked.has(a.product.name);
       const bp = state.picked.has(b.product.name);
@@ -1096,13 +1101,16 @@
     state.orderViewed = false;
     state.picked = new Set();
     const hadCustomer = !!state.customer;
+    const prevCustomer = state.customer; // 记下上一位顾客，下一位不重复
     state.customer = null;
     state.order = [];
 
     // 上一位顾客先离场（首次进入/尚未有顾客时跳过，避免白屏）
     const beginNext = () => {
       if (my !== runId || !root) return;
-      state.customer = pickOne(CUSTOMERS);
+      // 避免连续两轮出现同一位顾客
+      const pool = CUSTOMERS.filter((c) => !prevCustomer || c.id !== prevCustomer.id);
+      state.customer = pickOne(pool.length ? pool : CUSTOMERS);
       state.order = makeOrder(state.customer);
       state.layout = computeShelfLayout();
       state.stock = makeStock(state.customer, state.order, state.layout.slots);

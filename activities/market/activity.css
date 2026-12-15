@@ -102,7 +102,9 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: clamp(6px, 1.2vh, 12px);
+  /* 行间距提为变量，供人行道用负 margin 精确贴住店铺上缘线 */
+  --row-gap: clamp(6px, 1.2vh, 12px);
+  gap: var(--row-gap);
   padding: 2px clamp(10px, 3vw, 24px) 0;
 }
 
@@ -113,14 +115,31 @@
   z-index: 4;
   flex: none;
   height: clamp(40px, 7vmin, 56px);
-  margin: 0 -4px 2px;
+  /* 负 margin 抵消行间距，底边精确贴住店铺上缘线，
+     中央门店图标的底座才压得住这条线 */
+  margin: 0 -4px calc(var(--row-gap) * -1);
   overflow: hidden;
   pointer-events: none;
 }
 
+/* 过道中央的 🏪 门店示意：略微下沉吃掉 emoji 底部的透明留白，
+   建筑底座刚好压在店铺上缘线上，看起來顾客就是从这里进店/路过；
+   超出过道底边的部分由 overflow: hidden 裁掉，只裁透明留白不伤字形 */
+.market-store-front {
+  position: absolute;
+  left: 50%;
+  bottom: -0.12em;
+  transform: translateX(-50%);
+  font-size: calc(clamp(30px, 6vmin, 48px) * var(--fs));
+  line-height: 1;
+  opacity: 0.92;
+}
+
 /* ---------- 店铺场景 ---------- */
+/* z-index 高于过道：顾客头像横穿/进店时画在 🏪 门店图标前面，不被建筑遮挡 */
 .market-scene {
   position: relative;
+  z-index: 5;
   flex: 1 1 auto;
   min-height: 0;
   max-height: min(560px, 60vh);
@@ -196,6 +215,9 @@
 .market-customer.is-waiting .market-avatar,
 .market-customer.is-waiting .market-customer-name { display: none; }
 
+/* 路过的顾客只走过不进店：头像显示，名牌隐藏 */
+.market-customer.is-passing .market-customer-name { display: none; }
+
 /* ---------- 气泡 ---------- */
 /* 气泡浮在顾客头像正上方（fixed + JS 定位），不占顾客区布局，
    也方便收起后不遮挡柜台商品 */
@@ -257,6 +279,8 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  /* 已选方框比未选横条高，底边对齐避免同一行顶部参差 */
+  align-items: flex-end;
   gap: 6px;
 }
 
@@ -294,8 +318,17 @@
     transform 0.12s ease;
 }
 
-/* 已选：墨绿描边 + 淡绿底 + 黑色字 + 价格徽章 */
+/* 已选：直角方框（参考柜台卡片风格），图标居中、价格放在方框下方，不显示名称。
+   尺寸在未选卡片高度的基础上放大 50% */
 .market-order-item.is-filled {
+  width: calc(var(--order-h) * 1.5);
+  min-width: calc(var(--order-h) * 1.5);
+  height: calc(var(--order-h) * 1.5);
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 3px 4px;
+  border-radius: 0;
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--ink);
@@ -304,25 +337,26 @@
 .market-order-item .market-order-icon,
 .market-order-item .market-order-price { display: none; }
 
+.market-order-item.is-filled .market-order-hanzi { display: none; }
+
 .market-order-item.is-filled .market-order-icon {
   display: inline;
-  font-size: calc(clamp(18px, 3.8vmin, 24px) * var(--fs));
+  font-size: calc(clamp(15px, 3.4vmin, 24px) * var(--fs) * 1.5);
   line-height: 1;
   animation: market-order-pop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .market-order-item.is-filled .market-order-price {
   display: inline-flex;
-  position: absolute;
-  top: -7px;
-  right: -7px;
-  padding: 1px 7px;
-  border-radius: 8px;
+  position: static;
+  padding: 0;
+  border-radius: 0;
   font-family: "Microsoft YaHei", var(--kaiti);
-  font-size: calc(clamp(10px, 2.2vmin, 13px) * var(--fs));
+  font-size: calc(clamp(9px, 2.2vmin, 12px) * var(--fs) * 1.5);
   font-weight: 700;
-  color: #fff;
-  background: var(--accent);
+  line-height: 1.2;
+  color: var(--ink);
+  background: none;
   animation: market-order-pop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
@@ -336,10 +370,6 @@
 
 .market-order-item.is-fly-pop {
   animation: market-order-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.market-order-item.is-wobble {
-  animation: market-order-wobble 0.42s ease;
 }
 
 .market-order-hanzi {
@@ -378,6 +408,32 @@
   100% { opacity: 1; transform: scale(1); }
 }
 
+/* 已选商品点击：图标「变大 → 晃一晃 → 恢复」强调动画（参考礼物橱窗）。
+   选择器带 .is-filled 提高特异性，否则 animation 会被上面的 market-order-pop 覆盖 */
+.market-order-item.is-filled .market-order-icon.is-emph {
+  animation: market-order-emph 0.55s ease-in-out;
+}
+
+@keyframes market-order-emph {
+  0%   { transform: scale(1) rotate(0deg); }
+  25%  { transform: scale(1.5) rotate(-7deg); }
+  45%  { transform: scale(1.5) rotate(6deg); }
+  62%  { transform: scale(1.38) rotate(-5deg); }
+  78%  { transform: scale(1.22) rotate(3deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* 未选商品点击：整卡「放大 → 恢复」反馈 */
+.market-order-item.is-pulse {
+  animation: market-order-pulse 0.32s ease;
+}
+
+@keyframes market-order-pulse {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
 .market-avatar {
   font-size: calc(clamp(88px, 21vmin, 150px) * var(--fs));
   line-height: 1;
@@ -403,12 +459,6 @@
 @keyframes market-bubble-out {
   0%   { opacity: 1; transform: translateY(0) scale(1); }
   100% { opacity: 0; transform: translateY(6px) scale(0.94); }
-}
-
-@keyframes market-order-wobble {
-  0%, 100% { transform: translateX(0); }
-  25%      { transform: translateX(-3px); }
-  55%      { transform: translateX(3px); }
 }
 
 /* ---------- 柜台 ---------- */
@@ -473,7 +523,12 @@
 
 .market-shelf.is-locked .market-item { pointer-events: none; }
 
-.market-item:hover:not(:disabled) { border-color: var(--accent); }
+/* 悬停放大：卡片轻微变大并压在邻卡之上，按下仍有缩小反馈 */
+.market-item:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: scale(1.08);
+  z-index: 2;
+}
 .market-item:active:not(:disabled) { transform: scale(0.97); }
 
 .market-item-icon {
@@ -835,7 +890,8 @@
   .market-item.is-hint,
   .market-item.is-wrong,
   .market-item-icon,
-  .market-order-item.is-wobble,
+  .market-order-icon.is-emph,
+  .market-order-item.is-pulse,
   .market-ask.is-in,
   .market-ask.is-closing,
   .market-ask.is-shake,

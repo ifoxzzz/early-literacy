@@ -172,6 +172,9 @@
 
   const HELP_TEXT = "💡 帮帮我";
   const UNIT = "元";
+  // 顾客真正进店点单的概率：其余顾客只是从过道路过（随机方向横穿后消失），
+  // 路人走完自动等下一位，直到有顾客进店，制造「等客人上门」的期待感
+  const ENTER_RATE = 0.35;
 
   let host = null;
   let root = null;
@@ -219,6 +222,8 @@
   const timers = new Set();
   let askCloseTimer = 0;
   let relayoutTimer = 0;
+  // 最近出现在过道上的顾客（入店或路过都算），下一位不会与他重复
+  let lastShownCustomerId = "";
 
   function later(fn, ms) {
     const id = setTimeout(() => {
@@ -771,6 +776,61 @@
     if (customerNameEl) customerNameEl.textContent = state.customer.name;
   }
 
+  // 路过的顾客：不进店、不点单，小尺寸头像从过道一端横穿到另一端
+  // （方向随机）后淡出消失；不显示名牌、不弹订单气泡，柜台保持锁定。
+  // 走完停顿约 1 秒再由 onDone 抽下一位，直到有顾客真正进店。
+  function passBy(my, onDone) {
+    if (my !== runId || !root) return;
+    // 路人同样避开上一位出现过的顾客
+    const pool = CUSTOMERS.filter(
+      (c) => !lastShownCustomerId || c.id !== lastShownCustomerId
+    );
+    const passer = pickOne(pool.length ? pool : CUSTOMERS);
+    lastShownCustomerId = passer.id;
+    setHint("有人路过小超市，等下一位吧…");
+    playClip("passerby", "有人路过小超市。");
+    // 减少动态或元素缺失时不做走路动画，短暂停顿后继续等下一位
+    if (reduceMotion() || !avatarEl || !sidewalkEl || !customerEl) {
+      later(onDone, 900);
+      return;
+    }
+    customerEl.classList.remove("is-waiting");
+    customerEl.classList.add("is-passing");
+    avatarEl.textContent = passer.icon;
+    const sRect = sidewalkEl.getBoundingClientRect();
+    const fromLeft = Math.random() < 0.5;
+    const fromX = fromLeft ? sRect.left + 24 : sRect.right - 24;
+    const toX = fromLeft ? sRect.right - 24 : sRect.left + 24;
+    const y = sRect.top + sRect.height / 2;
+
+    // 与入场横段同款：fixed + 小尺寸头像，走完回到文档流并由 is-waiting 隐藏
+    avatarEl.style.transition = "none";
+    avatarEl.style.position = "fixed";
+    avatarEl.style.left = `${fromX}px`;
+    avatarEl.style.top = `${y}px`;
+    avatarEl.style.transform = "translate(-50%, -50%)";
+    avatarEl.style.fontSize = "26px";
+    avatarEl.style.opacity = "0";
+    requestAnimationFrame(() => {
+      if (my !== runId || !root) return;
+      avatarEl.style.opacity = "1";
+      avatarEl.style.transition = "left 2.3s linear, opacity 0.32s ease";
+      avatarEl.style.left = `${toX}px`;
+      // 接近终点时开始淡出
+      sidewalkAnimTimer = setTimeout(() => {
+        if (avatarEl) avatarEl.style.opacity = "0";
+      }, 1950);
+      sidewalkAnimTimer = setTimeout(() => {
+        if (my !== runId || !root) return;
+        customerEl.classList.remove("is-passing");
+        customerEl.classList.add("is-waiting");
+        settleAvatarInFlow();
+        sidewalkAnimTimer = 0;
+        later(onDone, 900);
+      }, 2350);
+    });
+  }
+
   // 入场语音：固定 mp3「有位顾客进门了，问问他需要买什么？」
   function speakCustomerEntry() {
     playClip("entryGreet", "有位顾客进门了，问问他需要买什么？");
@@ -1101,16 +1161,23 @@
     state.orderViewed = false;
     state.picked = new Set();
     const hadCustomer = !!state.customer;
-    const prevCustomer = state.customer; // 记下上一位顾客，下一位不重复
     state.customer = null;
     state.order = [];
 
     // 上一位顾客先离场（首次进入/尚未有顾客时跳过，避免白屏）
     const beginNext = () => {
       if (my !== runId || !root) return;
-      // 避免连续两轮出现同一位顾客
-      const pool = CUSTOMERS.filter((c) => !prevCustomer || c.id !== prevCustomer.id);
+      // 约 35% 的顾客进店点单，其余只是路过；路人走完自动等下一位
+      if (Math.random() >= ENTER_RATE) {
+        passBy(my, beginNext);
+        return;
+      }
+      // 避免与上一位出现过的顾客（含路人）重复
+      const pool = CUSTOMERS.filter(
+        (c) => !lastShownCustomerId || c.id !== lastShownCustomerId
+      );
       state.customer = pickOne(pool.length ? pool : CUSTOMERS);
+      lastShownCustomerId = state.customer.id;
       state.order = makeOrder(state.customer);
       state.layout = computeShelfLayout();
       state.stock = makeStock(state.customer, state.order, state.layout.slots);
@@ -1444,6 +1511,7 @@
     state.entryActivated = false;
     runId = 0;
     clearTimers();
+    lastShownCustomerId = "";
     state.mode =
       typeof Storage !== "undefined" && typeof Storage.marketMode === "function"
         ? Storage.marketMode()
@@ -1462,7 +1530,7 @@
           </div>
         </header>
         <main class="market-main">
-          <div class="market-sidewalk" aria-hidden="true"></div>
+          <div class="market-sidewalk" aria-hidden="true"><span class="market-store-front">🏪</span></div>
           <section class="market-scene">
             <div class="market-awning" aria-hidden="true"></div>
             <div class="market-wall-goods" aria-hidden="true">
@@ -1545,10 +1613,20 @@
       if (!row) return;
       const item = state.order.find((entry) => entry.product.name === row.dataset.name);
       if (!item) return;
-      row.classList.remove("is-wobbling");
-      void row.offsetWidth;
-      row.classList.add("is-wobbling");
-      later(() => row.classList.remove("is-wobbling"), 500);
+      // 已选商品点击：图标播放「变大 → 晃一晃 → 恢复」强调动画（参考礼物橱窗）
+      if (state.picked.has(item.product.name)) {
+        const icon = row.querySelector(".market-order-icon");
+        if (icon) {
+          icon.classList.remove("is-emph");
+          void icon.offsetWidth;
+          icon.classList.add("is-emph");
+        }
+      } else {
+        // 未选商品点击：整卡「放大 → 恢复」反馈
+        row.classList.remove("is-pulse");
+        void row.offsetWidth;
+        row.classList.add("is-pulse");
+      }
       playClip(item.product.audio, item.product.name);
     });
     optionsEl.addEventListener("click", (event) => {

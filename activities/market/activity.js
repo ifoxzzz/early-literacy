@@ -193,6 +193,8 @@
   let optionsEl = null;
   let sumEl = null;
   let flyLayerEl = null;
+  let tillEl = null;
+  let coinsEl = null;
   let bubbleObserver = null;
 
   // 每一轮重置的运行期状态
@@ -224,6 +226,10 @@
   let relayoutTimer = 0;
   // 最近出现在过道上的顾客（入店或路过都算），下一位不会与他重复
   let lastShownCustomerId = "";
+
+  // 营收硬币数：每次进入超市活动（mount）时清零
+  let coins = 0;
+  let coinsFlyBusy = false;
 
   function later(fn, ms) {
     const id = setTimeout(() => {
@@ -959,6 +965,116 @@
     anim.finished.then(() => clone.remove(), () => clone.remove());
   }
 
+  // 刷新钱箱上的数值显示（带跳动反馈）
+  function refreshCoinsDisplay(bump) {
+    if (!coinsEl) return;
+    coinsEl.textContent = coins;
+    if (bump) {
+      coinsEl.classList.remove("is-bump");
+      void coinsEl.offsetWidth;
+      coinsEl.classList.add("is-bump");
+    }
+  }
+
+  // 飞行 n 枚硬币从顾客头像到钱箱，全部到达后累加 coins 并刷新显示
+  // 注意：coinsFlyBusy 是全局锁，防止同一 onSuccess 重入；分批 coin 的 cancel
+  // （catch 分支）和 unmount 保护里必须正确推进 arrived 计数，否则锁会永远卡着
+  function flyCoins(n) {
+    if (!avatarEl || !tillEl || !flyLayerEl) return;
+    // 减少动态：不播飞行动画，直接累加
+    if (reduceMotion()) {
+      coins += n;
+      refreshCoinsDisplay(true);
+      coinsFlyBusy = false;
+      return;
+    }
+    const from = avatarEl.getBoundingClientRect();
+    const to = tillEl.querySelector(".market-till-icon").getBoundingClientRect();
+    const fx = from.left + from.width / 2;
+    const fy = from.top + from.height * 0.45; // 头像"手心"位置（略高于中心）
+    const tx = to.left + to.width / 2;
+    const ty = to.top + to.height / 2;
+
+    // 画面最多同时飞 8 枚，再多分一批（两批足够，高手模式总价最高 30）
+    const count1 = Math.max(1, Math.min(n, 8));
+    const count2 = Math.max(0, n - count1);
+    let arrived = 0;
+    const totalFly = n;
+
+    const finalize = () => {
+      // 无论 arrived 是否等于 totalFly（被 cancel 的硬币也算"已经入账"），
+      // 都按请求的总数累加，保证营收数值正确、全局锁释放
+      coins += totalFly;
+      refreshCoinsDisplay(true);
+      coinsFlyBusy = false;
+    };
+
+    const launch = (k, delay) => {
+      for (let i = 0; i < k; i++) {
+        setTimeout(() => {
+          // unmount 保护：这一批全部算作"已抵达"，避免卡死 finalize
+          if (!coinsEl) {
+            arrived += 1;
+            if (arrived >= totalFly) finalize();
+            return;
+          }
+          const coin = document.createElement("span");
+          coin.className = "market-fly-coin";
+          coin.textContent = "🪙";
+          // 起点散布在头像附近
+          const sx = fx + (Math.random() - 0.5) * 40;
+          const sy = fy + (Math.random() - 0.5) * 30;
+          coin.style.left = `${sx}px`;
+          coin.style.top = `${sy}px`;
+          flyLayerEl.appendChild(coin);
+          // 每枚硬币有独立的终点微偏 + 高度弧线，避免叠在一起
+          const offX = (Math.random() - 0.5) * 18;
+          const arcH = -50 - Math.random() * 40; // 中间向上弯
+          const duration = 520 + Math.random() * 120;
+          const dx = tx + offX - sx;
+          const dy = ty - sy;
+          const anim = coin.animate(
+            [
+              { transform: "translate(-50%, -50%) scale(0.6)", opacity: 0 },
+              {
+                transform: `translate(calc(-50% + ${dx * 0.55}px), calc(-50% + ${
+                  dy * 0.55 + arcH
+                }px)) scale(1.1)`,
+                opacity: 1,
+                offset: 0.55,
+              },
+              {
+                transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.35)`,
+                opacity: 0,
+              },
+            ],
+            { duration, easing: "cubic-bezier(0.3, 0.8, 0.4, 1)" }
+          );
+          // 动画自然结束 或 被 cancel（startRound 清 DOM / unmount / 浏览器切 tab），
+          // 都推进 arrived；cancel 也视作"硬币已入账"，保证最终一定能 finalize
+          anim.finished.then(
+            () => {
+              coin.remove();
+              // 每枚硬币落袋都响一次金属撞击声，多枚连续到达时形成一串清脆的金属"叮——"
+              if (typeof Sound !== "undefined") Sound.play("coin");
+              arrived += 1;
+              if (arrived >= totalFly) finalize();
+            },
+            () => {
+              // cancel 分支：硬币被取消也要 remove + 计为 arrived，
+              // 否则 arrived 永远赶不上 totalFly，coinsFlyBusy 锁会永久卡死
+              if (coin.isConnected) coin.remove();
+              arrived += 1;
+              if (arrived >= totalFly) finalize();
+            }
+          );
+        }, delay + i * 120);
+      }
+    };
+    launch(count1, 0);
+    if (count2 > 0) launch(count2, 260);
+  }
+
   function applyShelfLayout() {
     if (!shelfEl) return;
     const layout = state.layout;
@@ -1250,7 +1366,10 @@
     }
 
     const name = btn.dataset.name;
+    const product = PRODUCT_INDEX.get(name);
     const target = state.order.find((item) => item.product.name === name);
+    // 点商品卡片时朗读名称（正确/错误/未解锁提示都读一遍）
+    if (product) playClip(product.audio, name);
     if (target && !state.picked.has(name)) {
       state.picked.add(name);
       btn.classList.remove("is-hint");
@@ -1280,9 +1399,24 @@
 
     state.wrongPicked = true;
     state.streak = 0;
-    btn.classList.remove("is-wrong");
-    void btn.offsetWidth;
+    btn.classList.remove("is-wrong", "is-hint");
+    // 只用 is-wrong 切颜色（transition 已在 CSS 中禁掉），
+    // 抖动动画用 Web Animations API 直接播，动画结束自然归位 transform，
+    // 完全避开 CSS animation 与 transition 的状态回退冲突
     btn.classList.add("is-wrong");
+    if (btn.animate) {
+      btn.animate(
+        [
+          { transform: "translateX(0)" },
+          { transform: "translateX(-6px)", offset: 0.18 },
+          { transform: "translateX(5px)", offset: 0.36 },
+          { transform: "translateX(-4px)", offset: 0.54 },
+          { transform: "translateX(3px)", offset: 0.72 },
+          { transform: "translateX(0)" },
+        ],
+        { duration: 450, easing: "ease" }
+      );
+    }
     later(() => btn && btn.classList.remove("is-wrong"), 520);
     if (typeof Sound !== "undefined") Sound.play("wrong");
     playClip("wrongPick", "这个我不用哦。");
@@ -1411,6 +1545,11 @@
     state.streak += 1;
     playClip("praise", "太棒了，为你的服务点赞！");
     setHint("太棒啦，算对啦！", true);
+    // 收入本轮硬币：总价多少飞多少枚，全部到达后统一累加并跳动显示
+    if (!coinsFlyBusy && state.total > 0) {
+      coinsFlyBusy = true;
+      flyCoins(state.total);
+    }
     if (sceneEl) {
       sceneEl.classList.add("is-celebrate");
       later(() => sceneEl && sceneEl.classList.remove("is-celebrate"), 1700);
@@ -1545,6 +1684,10 @@
               <div class="market-avatar" aria-hidden="true"></div>
               <div class="market-customer-name"></div>
             </div>
+            <div class="market-till" title="收银">
+              <span class="market-till-icon" aria-hidden="true">🪙</span>
+              <span class="market-till-value">0</span>
+            </div>
           </section>
           <section class="market-counter-wrap">
             <div class="market-counter">
@@ -1585,6 +1728,8 @@
     optionsEl = root.querySelector(".market-options");
     sumEl = root.querySelector(".market-sum");
     flyLayerEl = root.querySelector(".market-fly-layer");
+    tillEl = root.querySelector(".market-till");
+    coinsEl = root.querySelector(".market-till-value");
 
     syncModeButtons();
     // 气泡内容（订单卡片、选项卡、算一算面板）变化会改变高度，
@@ -1597,6 +1742,10 @@
     }
     // 进入即把柜台陈列好：先随机摆一批商品占位，顾客到店后再按订单刷新
     renderPreviewStock();
+    // 营收硬币每次进入超市都从零开始
+    coins = 0;
+    coinsFlyBusy = false;
+    refreshCoinsDisplay();
     setHint("小超市开门啦，等第一位顾客光临…");
 
     root.querySelector(".market-back").addEventListener("click", () => {

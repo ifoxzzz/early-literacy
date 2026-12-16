@@ -598,7 +598,9 @@
 .market-item.is-picked .market-item-price { display: none; }
 
 .market-item.is-wrong {
-  animation: market-item-shake 0.45s ease;
+  /* 错卡瞬间禁用所有 transition（border/background/transform/opacity），
+     彻底杜绝动画结束→类移除时被 transition 捕获造成的"鬼影" */
+  transition: none !important;
   border-color: var(--warn);
   background: #fdf2f2;
 }
@@ -855,6 +857,60 @@
   line-height: 1;
   pointer-events: none;
   will-change: transform, opacity;
+}
+
+.market-fly-coin {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  font-size: calc(clamp(22px, 5vmin, 34px) * var(--fs));
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,0.18));
+  will-change: transform, opacity;
+}
+
+/* ---------- 钱箱（营收硬币计数） ---------- */
+.market-till {
+  position: absolute;
+  z-index: 2;
+  right: clamp(6px, 2vw, 18px);
+  bottom: clamp(4px, 1.2vh, 10px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 3px 5px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid rgba(0,0,0,0.08);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  color: var(--ink);
+  user-select: none;
+}
+
+.market-till-icon {
+  font-size: calc(clamp(20px, 4.5vmin, 30px) * var(--fs));
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,0.15));
+}
+
+.market-till-value {
+  font-family: "Microsoft YaHei", var(--kaiti);
+  font-size: calc(clamp(14px, 3.2vmin, 20px) * var(--fs));
+  font-weight: 700;
+  color: #c88800;
+  min-width: 1ch;
+  text-align: right;
+  transition: transform 0.18s ease;
+}
+
+.market-till-value.is-bump {
+  animation: market-till-bump 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes market-till-bump {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.35); }
+  100% { transform: scale(1); }
 }
 
 .market-scene.is-celebrate .market-avatar {

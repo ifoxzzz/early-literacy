@@ -676,6 +676,9 @@
     avatarEl.style.opacity = "0";
     // 2) 下一帧淡入 + 段①（端点 → 中间，横向）
     requestAnimationFrame(() => {
+      // 强制一次样式计算，把"fixed + 起点 + 无过渡"先落定，
+      // 否则移动端可能从旧位置/auto 直接跳到终点，看不到横穿动画
+      void avatarEl.offsetWidth;
       avatarEl.style.opacity = "1";
       avatarEl.style.transition = "opacity 0.3s ease, left 1.3s cubic-bezier(0.4, 0.15, 0.45, 1), top 1.3s cubic-bezier(0.4, 0.15, 0.45, 1)";
       avatarEl.style.left = `${midX}px`;
@@ -821,6 +824,9 @@
     avatarEl.style.opacity = "0";
     requestAnimationFrame(() => {
       if (my !== runId || !root) return;
+      // 强制一次样式计算，确保"fixed + 起点 + transition: none"已经生效，
+      // 否则手机窄屏上过渡可能从旧的 auto/上一位位置起跳，直接出现在终点而看不到横穿
+      void avatarEl.offsetWidth;
       avatarEl.style.opacity = "1";
       avatarEl.style.transition = "left 2.3s linear, opacity 0.32s ease";
       avatarEl.style.left = `${toX}px`;

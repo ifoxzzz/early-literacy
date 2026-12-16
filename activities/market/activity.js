@@ -175,6 +175,8 @@
   // 顾客真正进店点单的概率：其余顾客只是从过道路过（随机方向横穿后消失），
   // 路人走完自动等下一位，直到有顾客进店，制造「等客人上门」的期待感
   const ENTER_RATE = 0.35;
+  // 过道行走路线的纵向位置：门店图标靠过道下沿摆放，路线略微下移、贴近 🏪 门口
+  const SIDEWALK_PATH_RATIO = 0.62;
 
   let host = null;
   let root = null;
@@ -650,7 +652,7 @@
     const sRect = sidewalkEl.getBoundingClientRect();
     const endpointX = direction === "left" ? sRect.left + 24 : sRect.right - 24;
     const midX = sRect.left + sRect.width / 2;
-    const midY = sRect.top + sRect.height / 2;
+    const midY = sRect.top + sRect.height * SIDEWALK_PATH_RATIO;
     // 落点取头像在文档流里的位置（贴着柜台），不再用顾客区容器的中心
     const natural = avatarNaturalRect();
     const frontX = natural ? natural.left + natural.width / 2 : sRect.left + sRect.width / 2;
@@ -701,7 +703,7 @@
     const sRect = sidewalkEl.getBoundingClientRect();
     const endpointX = direction === "left" ? sRect.left + 24 : sRect.right - 24;
     const midX = sRect.left + sRect.width / 2;
-    const midY = sRect.top + sRect.height / 2;
+    const midY = sRect.top + sRect.height * SIDEWALK_PATH_RATIO;
 
     if (reduceMotion()) {
       closeBubble();
@@ -732,8 +734,8 @@
       const dx = (avatarRect.left + avatarRect.width / 2) - (bubbleRect.left + bubbleRect.width / 2);
       const dy = (avatarRect.top + avatarRect.height / 2) - (bubbleRect.top + bubbleRect.height / 2);
       bubbleEl.style.transition = "transform 0.5s ease, opacity 0.42s ease";
-      // 气泡是 fixed 居中定位，基础位移要保留 translateX(-50%)
-      bubbleEl.style.transform = `translate(calc(-50% + ${dx}px), ${dy}px) scale(0.1)`;
+      // 气泡水平居中已交给 CSS（自动外边距），这里只需平移到头像中心再缩小
+      bubbleEl.style.transform = `translate(${dx}px, ${dy}px) scale(0.1)`;
       bubbleEl.style.opacity = "0";
     }
     if (customerNameEl) {
@@ -794,9 +796,9 @@
     const passer = pickOne(pool.length ? pool : CUSTOMERS);
     lastShownCustomerId = passer.id;
     setHint("有人路过小超市，等下一位吧…");
-    playClip("passerby", "有人路过小超市。");
     // 减少动态或元素缺失时不做走路动画，短暂停顿后继续等下一位
     if (reduceMotion() || !avatarEl || !sidewalkEl || !customerEl) {
+      playClip("passerby", "有人路过小超市。");
       later(onDone, 900);
       return;
     }
@@ -807,7 +809,7 @@
     const fromLeft = Math.random() < 0.5;
     const fromX = fromLeft ? sRect.left + 24 : sRect.right - 24;
     const toX = fromLeft ? sRect.right - 24 : sRect.left + 24;
-    const y = sRect.top + sRect.height / 2;
+    const y = sRect.top + sRect.height * SIDEWALK_PATH_RATIO;
 
     // 与入场横段同款：fixed + 小尺寸头像，走完回到文档流并由 is-waiting 隐藏
     avatarEl.style.transition = "none";
@@ -822,6 +824,12 @@
       avatarEl.style.opacity = "1";
       avatarEl.style.transition = "left 2.3s linear, opacity 0.32s ease";
       avatarEl.style.left = `${toX}px`;
+      // 横穿共 2.3s，走到一半正好经过过道中央的 🏪，
+      // 此时再播「有人路过小超市」，等头像到门口才开口，时机更自然
+      later(() => {
+        if (my !== runId || !root) return;
+        playClip("passerby", "有人路过小超市。");
+      }, 1150);
       // 接近终点时开始淡出
       sidewalkAnimTimer = setTimeout(() => {
         if (avatarEl) avatarEl.style.opacity = "0";
@@ -855,15 +863,12 @@
     return !!bubbleEl && bubbleEl.classList.contains("is-open");
   }
 
-  // 气泡浮在头像正上方（fixed 定位），不占顾客区布局，也不受场景边界裁剪
+  // 气泡浮在头像正上方：水平方向交给 CSS（左右留边 + 自动外边距居中，
+  // 宽度按 fit-content 从两端撑开），这里只负责纵向贴住头像上方
   function positionBubble() {
     if (!bubbleEl || !avatarEl) return;
+    bubbleEl.style.left = "";
     const rect = avatarEl.getBoundingClientRect();
-    // 气泡以头像中心为基准居中，但左右各留 8px 边距，避免加宽后超出视口
-    const half = bubbleEl.offsetWidth / 2;
-    const cx = rect.left + rect.width / 2;
-    const left = Math.max(8 + half, Math.min(window.innerWidth - 8 - half, cx));
-    bubbleEl.style.left = `${left}px`;
     // 气泡贴着头像上方展开，顶部空间不足时往下收，避免超出视口
     const height = bubbleEl.offsetHeight;
     bubbleEl.style.top = `${Math.max(8, rect.top - height - 10)}px`;
@@ -879,6 +884,59 @@
       showHelp(HELP_TEXT);
       setHint("把顾客要买的东西挑出来吧");
     }
+  }
+
+  // 气泡内容变化（选项卡展开、订单打勾）时，从旧高度平滑过渡到新高度，
+  // 避免气泡瞬间变大/变小；过渡期间暂停 ResizeObserver 的重新定位，
+  // 由 height + top 两条过渡一起把气泡往上撑、尾巴仍贴着顾客头像
+  let bubbleResizeTimer = 0;
+  let bubbleResizing = false;
+  function withBubbleResize(mutate) {
+    if (!bubbleEl || reduceMotion() || !isOrderVisible()) {
+      mutate();
+      positionBubble();
+      return;
+    }
+    const fromHeight = bubbleEl.getBoundingClientRect().height;
+    mutate();
+    const toHeight = bubbleEl.getBoundingClientRect().height;
+    if (bubbleResizeTimer) {
+      clearTimeout(bubbleResizeTimer);
+      timers.delete(bubbleResizeTimer);
+      bubbleResizeTimer = 0;
+    }
+    if (Math.abs(toHeight - fromHeight) < 2) {
+      bubbleResizing = false;
+      bubbleEl.style.transition = "";
+      bubbleEl.style.height = "";
+      bubbleEl.style.overflow = "";
+      positionBubble();
+      return;
+    }
+    const avatarRect = avatarEl ? avatarEl.getBoundingClientRect() : null;
+    const toTop = avatarRect ? Math.max(8, avatarRect.top - toHeight - 10) : null;
+    bubbleResizing = true;
+    bubbleEl.style.transition = "none";
+    bubbleEl.style.height = `${fromHeight}px`;
+    bubbleEl.style.overflow = "hidden";
+    positionBubble();
+    requestAnimationFrame(() => {
+      if (!bubbleEl) return;
+      bubbleEl.style.transition =
+        "height 0.3s cubic-bezier(0.34, 1.15, 0.64, 1)" +
+        (toTop === null ? "" : ", top 0.3s cubic-bezier(0.34, 1.15, 0.64, 1)");
+      bubbleEl.style.height = `${toHeight}px`;
+      if (toTop !== null) bubbleEl.style.top = `${toTop}px`;
+      bubbleResizeTimer = later(() => {
+        bubbleResizeTimer = 0;
+        if (!bubbleEl) return;
+        bubbleEl.style.transition = "";
+        bubbleEl.style.height = "";
+        bubbleEl.style.overflow = "";
+        bubbleResizing = false;
+        positionBubble();
+      }, 320);
+    });
   }
 
   function closeBubble() {
@@ -929,7 +987,11 @@
       if (dividerAfter >= 0 && idx === dividerAfter) return node + divider;
       return node;
     }).join("");
-    orderEl.innerHTML = html;
+    // 订单卡片从汉字条变成方框、插入分组虚线都会改变气泡高度，
+    // 统一走高度过渡，避免拿商品时气泡突然跳动
+    withBubbleResize(() => {
+      orderEl.innerHTML = html;
+    });
   }
 
   function flyItemToOrderCard(btn, target) {
@@ -1113,6 +1175,16 @@
       })
       .join("");
     if (locked) shelfEl.classList.add("is-locked");
+    // 入场动画播完就摘掉 is-fresh：否则之后加/摘 is-hint 时 animation 会回落到
+    // 入场动画，让卡片"消失又出现"地重播（求助高亮循环触发）
+    if (fresh !== false) {
+      later(() => {
+        if (!shelfEl) return;
+        shelfEl.querySelectorAll(".market-item.is-fresh").forEach((btn) => {
+          btn.classList.remove("is-fresh");
+        });
+      }, 1000);
+    }
   }
 
   function shelfButton(name) {
@@ -1183,12 +1255,10 @@
     if (!root || (state.phase !== "checkout" && state.phase !== "ask")) return;
     state.phase = "ask";
     state.helpBusy = false;
-    renderOptions();
-    if (sumEl) {
-      sumEl.classList.add("hidden");
-      sumEl.innerHTML = "";
+    if (!askEl) {
+      renderOptions();
+      return;
     }
-    if (!askEl) return;
     if (askCloseTimer) {
       clearTimeout(askCloseTimer);
       timers.delete(askCloseTimer);
@@ -1196,10 +1266,18 @@
     }
     const needsIn =
       askEl.classList.contains("hidden") || askEl.classList.contains("is-closing");
-    askEl.classList.remove("hidden", "is-closing", "is-shake");
-    askEl.setAttribute("aria-hidden", "false");
-    // 金额选项卡在气泡里，孩子可能已经收起气泡，这里强制展开
-    openBubble();
+    // 选项卡会让气泡一下子变高：从旧高度平滑过渡，避免突然撑开
+    withBubbleResize(() => {
+      renderOptions();
+      if (sumEl) {
+        sumEl.classList.add("hidden");
+        sumEl.innerHTML = "";
+      }
+      askEl.classList.remove("hidden", "is-closing", "is-shake");
+      askEl.setAttribute("aria-hidden", "false");
+      // 金额选项卡在气泡里，孩子可能已经收起气泡，这里强制展开
+      openBubble();
+    });
     if (needsIn) {
       askEl.classList.add("is-in");
       later(() => {
@@ -1267,6 +1345,14 @@
     if (!root) return;
     const my = ++runId;
     clearTimers();
+    // 清掉上一轮气泡高度过渡留下的内联样式，避免新气泡被固定高度/裁剪卡住
+    bubbleResizeTimer = 0;
+    bubbleResizing = false;
+    if (bubbleEl) {
+      bubbleEl.style.transition = "";
+      bubbleEl.style.height = "";
+      bubbleEl.style.overflow = "";
+    }
     // 庆祝动画会覆盖头像的 transform，离场前必须先停掉，否则头像会跳一下
     if (sceneEl) sceneEl.classList.remove("is-celebrate");
     state.phase = "intro";
@@ -1355,6 +1441,12 @@
     }
   }
 
+  // 点商品卡片时朗读商品名；onDone 用于最后一件读完后再进入"买齐"收尾
+  function speakItemName(product, fallbackText, onDone) {
+    if (product && playClip(product.audio, fallbackText, onDone)) return;
+    if (onDone) onDone();
+  }
+
   function onShelfClick(event) {
     const btn = event.target.closest(".market-item");
     if (!btn || btn.disabled) return;
@@ -1368,8 +1460,6 @@
     const name = btn.dataset.name;
     const product = PRODUCT_INDEX.get(name);
     const target = state.order.find((item) => item.product.name === name);
-    // 点商品卡片时朗读名称（正确/错误/未解锁提示都读一遍）
-    if (product) playClip(product.audio, name);
     if (target && !state.picked.has(name)) {
       state.picked.add(name);
       btn.classList.remove("is-hint");
@@ -1392,11 +1482,26 @@
         state.phase = "checkout";
         if (shelfEl) shelfEl.classList.add("is-locked");
         hideHelp();
-        later(openAsk, 620);
+        // 最后一件：等商品名语音读完再播完成音效、再弹金额选项卡，
+        // 避免"叮"和"我的东西买齐了"把商品名截断；
+        // 语音被打断（点到别处）时靠定时兜底，保证一定能进入作答
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          if (!root || state.phase !== "checkout") return;
+          if (typeof Sound !== "undefined") Sound.play("orderReady");
+          later(openAsk, 760);
+        };
+        speakItemName(product, name, finish);
+        later(finish, 3000);
+      } else {
+        speakItemName(product, name);
       }
       return;
     }
 
+    speakItemName(product, name);
     state.wrongPicked = true;
     state.streak = 0;
     btn.classList.remove("is-wrong", "is-hint");
@@ -1480,10 +1585,12 @@
         btn.disabled = true;
       });
     }
-    if (sumEl) {
-      sumEl.classList.remove("hidden");
-      sumEl.innerHTML = "";
-    }
+    withBubbleResize(() => {
+      if (sumEl) {
+        sumEl.classList.remove("hidden");
+        sumEl.innerHTML = "";
+      }
+    });
     try {
       if (typeof Sound !== "undefined") Sound.play("help");
       await playClipAndWait("helpCount", "我们一起来算一算。", 4000);
@@ -1650,6 +1757,8 @@
     state.entryActivated = false;
     runId = 0;
     clearTimers();
+    bubbleResizeTimer = 0;
+    bubbleResizing = false;
     lastShownCustomerId = "";
     state.mode =
       typeof Storage !== "undefined" && typeof Storage.marketMode === "function"
@@ -1688,6 +1797,7 @@
               <span class="market-till-icon" aria-hidden="true">🪙</span>
               <span class="market-till-value">0</span>
             </div>
+            <button type="button" class="market-help hidden" aria-label="帮帮我">💡 帮帮我</button>
           </section>
           <section class="market-counter-wrap">
             <div class="market-counter">
@@ -1699,7 +1809,6 @@
           </section>
         </main>
         <div class="market-bubble" role="status">
-          <button type="button" class="market-help hidden" aria-label="帮帮我">💡 帮帮我</button>
           <p class="market-bubble-title">我要买这些</p>
           <ul class="market-order"></ul>
           <div class="market-ask hidden" role="group" aria-label="选择总价" aria-hidden="true">
@@ -1736,7 +1845,8 @@
     // 尺寸一变就重新贴到头像上方，避免气泡底部脱离开头像
     if (typeof ResizeObserver === "function" && bubbleEl) {
       bubbleObserver = new ResizeObserver(() => {
-        if (isOrderVisible()) positionBubble();
+        // 高度过渡期间由 withBubbleResize 自己控制位置，避免每帧重复定位打架
+        if (isOrderVisible() && !bubbleResizing) positionBubble();
       });
       bubbleObserver.observe(bubbleEl);
     }

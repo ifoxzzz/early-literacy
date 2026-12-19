@@ -219,6 +219,10 @@
 
 /* 路过的顾客只走过不进店：头像显示，名牌隐藏 */
 .market-customer.is-passing .market-customer-name { display: none; }
+/* 入场行走期间名牌用 visibility 隐藏但保留占位：顾客区是底部对齐的列布局，
+   名牌若用 display:none 会塌掉一行，头像落点按无名牌位置测量，名牌一出现
+   就把头像顶起一行；占位后头像落点已包含名牌行，名牌淡入时头像不再移动 */
+.market-customer.is-entering .market-customer-name { visibility: hidden; }
 
 /* ---------- 气泡 ---------- */
 /* 气泡浮在顾客头像正上方（fixed + JS 定位），不占顾客区布局，
@@ -457,6 +461,14 @@
   color: var(--ink-soft);
   font-size: calc(clamp(11px, 2.3vmin, 14px) * var(--fs));
   line-height: 1.6;
+  /* 名牌每次从隐藏切回显示（顾客到柜台前）时轻微淡入；
+     不用 forwards 填充，避免动画优先级压过离场时的内联淡出样式 */
+  animation: market-name-in 0.32s ease;
+}
+
+@keyframes market-name-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes market-bubble-in {

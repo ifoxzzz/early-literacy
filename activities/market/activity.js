@@ -10,7 +10,8 @@
 //   - 没求助且一次答对得 1 颗钻石，集满 5 颗换一件神秘礼物。
 //
 // 数据维护：顾客表 CUSTOMERS 与商品表 PRODUCTS 都放在文件顶部，
-// 新增顾客/商品只需改这两张表；商品名必须能在 PRODUCTS 里找到。
+// 新增顾客/商品只需改这两张表；商品名必须能在 PRODUCTS 里找到，
+// 且必须与 data/gifts.js 的礼物名一致（图标与语音都从礼物表取）。
 (function () {
   "use strict";
 
@@ -22,14 +23,14 @@
       icon: "👨",
       name: "叔叔",
       audio: "askUncle",
-      favorites: ["苹果", "面包", "牛奶", "葡萄"],
+      favorites: ["红苹果", "面包", "牛奶", "葡萄"],
     },
     {
       id: "aunt",
       icon: "👩",
       name: "阿姨",
       audio: "askAunt",
-      favorites: ["白菜", "胡萝卜", "番茄", "西兰花"],
+      favorites: ["生菜", "胡萝卜", "番茄", "西兰花"],
     },
     {
       id: "boy",
@@ -50,14 +51,14 @@
       icon: "🐰",
       name: "小白兔",
       audio: "askRabbit",
-      favorites: ["胡萝卜", "白菜", "西兰花"],
+      favorites: ["胡萝卜", "生菜", "西兰花"],
     },
     {
       id: "dino",
       icon: "🦖",
       name: "小恐龙",
       audio: "askDino",
-      favorites: ["西兰花", "玉米", "苹果", "白菜"],
+      favorites: ["西兰花", "玉米", "红苹果", "生菜"],
     },
     {
       id: "monkey",
@@ -71,7 +72,7 @@
       icon: "🐼",
       name: "大熊猫",
       audio: "askPanda",
-      favorites: ["白菜", "玉米", "胡萝卜"],
+      favorites: ["生菜", "玉米", "胡萝卜"],
     },
     {
       id: "cat",
@@ -85,65 +86,95 @@
       icon: "🐻",
       name: "小熊",
       audio: "askBear",
-      favorites: ["面包", "苹果", "葡萄", "饼干"],
+      favorites: ["面包", "红苹果", "葡萄", "饼干"],
     },
   ];
 
   // ---------- 商品表 ----------
   // price 是进阶价，hardPrice 是高手价；入门统一按 1 元计算，不看这两个字段。
-  // audio 对应 assets/audio/market/ 下的商品名称语音。
+  // 图标与名称语音统一复用礼物表（data/gifts.js）：图标取 window.GIFTS[name]，
+  // 语音取 gifts/<名称>.mp3（gen_gift_audio.py 已按礼物名生成），商品名必须与
+  // 礼物表条目完全一致；新增商品先在礼物表加一行，再跑一遍「生成礼物语音」。
   const PRODUCTS = [
     // 水果
-    { name: "苹果", icon: "🍎", category: "水果", price: 2, hardPrice: 4, audio: "itemApple" },
-    { name: "香蕉", icon: "🍌", category: "水果", price: 1, hardPrice: 3, audio: "itemBanana" },
-    { name: "橘子", icon: "🍊", category: "水果", price: 2, hardPrice: 3, audio: "itemOrange" },
-    { name: "葡萄", icon: "🍇", category: "水果", price: 3, hardPrice: 6, audio: "itemGrape" },
-    { name: "西瓜", icon: "🍉", category: "水果", price: 5, hardPrice: 8, audio: "itemWatermelon" },
-    { name: "草莓", icon: "🍓", category: "水果", price: 3, hardPrice: 5, audio: "itemStrawberry" },
-    { name: "梨", icon: "🍐", category: "水果", price: 2, hardPrice: 4, audio: "itemPear" },
-    { name: "桃子", icon: "🍑", category: "水果", price: 2, hardPrice: 5, audio: "itemPeach" },
-    { name: "芒果", icon: "🥭", category: "水果", price: 3, hardPrice: 6, audio: "itemMango" },
-    { name: "猕猴桃", icon: "🥝", category: "水果", price: 2, hardPrice: 4, audio: "itemKiwi" },
-    { name: "菠萝", icon: "🍍", category: "水果", price: 4, hardPrice: 7, audio: "itemPineapple" },
-    { name: "樱桃", icon: "🍒", category: "水果", price: 4, hardPrice: 7, audio: "itemCherry" },
+    { name: "红苹果", category: "水果", price: 2, hardPrice: 4 },
+    { name: "香蕉", category: "水果", price: 1, hardPrice: 3 },
+    { name: "橘子", category: "水果", price: 2, hardPrice: 3 },
+    { name: "葡萄", category: "水果", price: 3, hardPrice: 6 },
+    { name: "西瓜", category: "水果", price: 5, hardPrice: 8 },
+    { name: "草莓", category: "水果", price: 3, hardPrice: 5 },
+    { name: "鸭梨", category: "水果", price: 2, hardPrice: 4 },
+    { name: "桃子", category: "水果", price: 2, hardPrice: 5 },
+    { name: "芒果", category: "水果", price: 3, hardPrice: 6 },
+    { name: "猕猴桃", category: "水果", price: 2, hardPrice: 4 },
+    { name: "菠萝", category: "水果", price: 4, hardPrice: 7 },
+    { name: "樱桃", category: "水果", price: 4, hardPrice: 7 },
     // 蔬菜
-    { name: "胡萝卜", icon: "🥕", category: "蔬菜", price: 1, hardPrice: 2, audio: "itemCarrot" },
-    { name: "白菜", icon: "🥬", category: "蔬菜", price: 1, hardPrice: 2, audio: "itemCabbage" },
-    { name: "西兰花", icon: "🥦", category: "蔬菜", price: 2, hardPrice: 4, audio: "itemBroccoli" },
-    { name: "玉米", icon: "🌽", category: "蔬菜", price: 2, hardPrice: 3, audio: "itemCorn" },
-    { name: "黄瓜", icon: "🥒", category: "蔬菜", price: 1, hardPrice: 2, audio: "itemCucumber" },
-    { name: "番茄", icon: "🍅", category: "蔬菜", price: 2, hardPrice: 3, audio: "itemTomato" },
-    { name: "土豆", icon: "🥔", category: "蔬菜", price: 1, hardPrice: 2, audio: "itemPotato" },
-    { name: "茄子", icon: "🍆", category: "蔬菜", price: 2, hardPrice: 3, audio: "itemEggplant" },
-    { name: "蘑菇", icon: "🍄", category: "蔬菜", price: 2, hardPrice: 4, audio: "itemMushroom" },
-    { name: "灯笼椒", icon: "🫑", category: "蔬菜", price: 2, hardPrice: 3, audio: "itemPepper" },
-    { name: "辣椒", icon: "🌶️", category: "蔬菜", price: 1, hardPrice: 2, audio: "itemChili" },
-    { name: "花生", icon: "🥜", category: "蔬菜", price: 1, hardPrice: 2, audio: "itemPeanut" },
+    { name: "胡萝卜", category: "蔬菜", price: 1, hardPrice: 2 },
+    { name: "生菜", category: "蔬菜", price: 1, hardPrice: 2 },
+    { name: "西兰花", category: "蔬菜", price: 2, hardPrice: 4 },
+    { name: "玉米", category: "蔬菜", price: 2, hardPrice: 3 },
+    { name: "黄瓜", category: "蔬菜", price: 1, hardPrice: 2 },
+    { name: "番茄", category: "蔬菜", price: 2, hardPrice: 3 },
+    { name: "土豆", category: "蔬菜", price: 1, hardPrice: 2 },
+    { name: "茄子", category: "蔬菜", price: 2, hardPrice: 3 },
+    { name: "蘑菇", category: "蔬菜", price: 2, hardPrice: 4 },
+    { name: "灯笼椒", category: "蔬菜", price: 2, hardPrice: 3 },
+    { name: "辣椒", category: "蔬菜", price: 1, hardPrice: 2 },
+    { name: "花生", category: "蔬菜", price: 1, hardPrice: 2 },
     // 主食零食
-    { name: "面包", icon: "🍞", category: "主食", price: 2, hardPrice: 4, audio: "itemBread" },
-    { name: "牛奶", icon: "🥛", category: "主食", price: 2, hardPrice: 4, audio: "itemMilk" },
-    { name: "饼干", icon: "🍪", category: "零食", price: 1, hardPrice: 3, audio: "itemCookie" },
-    { name: "棒棒糖", icon: "🍭", category: "零食", price: 1, hardPrice: 3, audio: "itemLollipop" },
-    { name: "巧克力", icon: "🍫", category: "零食", price: 2, hardPrice: 4, audio: "itemChocolate" },
-    { name: "纸杯蛋糕", icon: "🧁", category: "零食", price: 3, hardPrice: 5, audio: "itemCupcake" },
-    { name: "甜甜圈", icon: "🍩", category: "零食", price: 2, hardPrice: 4, audio: "itemDonut" },
-    { name: "牛角包", icon: "🥐", category: "主食", price: 2, hardPrice: 4, audio: "itemCroissant" },
-    { name: "红薯", icon: "🍠", category: "主食", price: 1, hardPrice: 2, audio: "itemSweetPotato" },
-    { name: "鸡腿", icon: "🍗", category: "熟食", price: 4, hardPrice: 7, audio: "itemChickenLeg" },
-    { name: "排骨", icon: "🍖", category: "熟食", price: 4, hardPrice: 7, audio: "itemRibs" },
-    { name: "小鲫鱼", icon: "🐟", category: "熟食", price: 3, hardPrice: 6, audio: "itemFish" },
+    { name: "面包", category: "主食", price: 2, hardPrice: 4 },
+    { name: "牛奶", category: "主食", price: 2, hardPrice: 4 },
+    { name: "饼干", category: "零食", price: 1, hardPrice: 3 },
+    { name: "棒棒糖", category: "零食", price: 1, hardPrice: 3 },
+    { name: "巧克力", category: "零食", price: 2, hardPrice: 4 },
+    { name: "纸杯蛋糕", category: "零食", price: 3, hardPrice: 5 },
+    { name: "甜甜圈", category: "零食", price: 2, hardPrice: 4 },
+    { name: "牛角包", category: "主食", price: 2, hardPrice: 4 },
+    { name: "红薯", category: "主食", price: 1, hardPrice: 2 },
+    { name: "鸡腿", category: "熟食", price: 4, hardPrice: 7 },
+    { name: "排骨", category: "熟食", price: 4, hardPrice: 7 },
+    { name: "小鲫鱼", category: "熟食", price: 3, hardPrice: 6 },
     // 玩具文具
-    { name: "泰迪熊", icon: "🧸", category: "玩具", price: 5, hardPrice: 9, audio: "itemTeddy" },
-    { name: "气球", icon: "🎈", category: "玩具", price: 1, hardPrice: 2, audio: "itemBalloon" },
-    { name: "小汽车", icon: "🚗", category: "玩具", price: 4, hardPrice: 7, audio: "itemCar" },
-    { name: "拼图", icon: "🧩", category: "玩具", price: 3, hardPrice: 6, audio: "itemPuzzle" },
-    { name: "风筝", icon: "🪁", category: "玩具", price: 2, hardPrice: 5, audio: "itemKite" },
-    { name: "足球", icon: "⚽", category: "玩具", price: 4, hardPrice: 6, audio: "itemSoccer" },
-    { name: "调色盘", icon: "🎨", category: "文具", price: 3, hardPrice: 5, audio: "itemPalette" },
-    { name: "铅笔", icon: "✏️", category: "文具", price: 1, hardPrice: 2, audio: "itemPencil" },
-    { name: "积木", icon: "🧱", category: "玩具", price: 3, hardPrice: 6, audio: "itemBlocks" },
-    { name: "悠悠球", icon: "🪀", category: "玩具", price: 2, hardPrice: 4, audio: "itemYoYo" },
+    { name: "泰迪熊", category: "玩具", price: 5, hardPrice: 9 },
+    { name: "气球", category: "玩具", price: 1, hardPrice: 2 },
+    { name: "小汽车", category: "玩具", price: 4, hardPrice: 7 },
+    { name: "拼图", category: "玩具", price: 3, hardPrice: 6 },
+    { name: "风筝", category: "玩具", price: 2, hardPrice: 5 },
+    { name: "足球", category: "玩具", price: 4, hardPrice: 6 },
+    { name: "调色盘", category: "文具", price: 3, hardPrice: 5 },
+    { name: "铅笔", category: "文具", price: 1, hardPrice: 2 },
+    { name: "积木", category: "玩具", price: 3, hardPrice: 6 },
+    { name: "悠悠球", category: "玩具", price: 2, hardPrice: 4 },
   ];
+
+  // 商品图标与名称语音统一从礼物表解析：图标取 window.GIFTS[name]
+  // （礼物表查不到时用兜底 emoji，避免日后改名开天窗）；
+  // 语音取 Speaker.giftAudio(name)（gifts/<名称>.mp3），缺失时回退系统语音读名称
+  function productIcon(name) {
+    const gifts = typeof window !== "undefined" ? window.GIFTS : null;
+    return (gifts && gifts[name]) || "📦";
+  }
+
+  function productAudioUrl(name) {
+    if (typeof Speaker === "undefined" || typeof Speaker.giftAudio !== "function") return "";
+    return Speaker.giftAudio(name) || "";
+  }
+
+  // 朗读商品名：优先礼物表同名语音，缺失时系统语音兜底
+  function speakProductName(name, onDone) {
+    if (typeof Speaker !== "undefined") {
+      const url = productAudioUrl(name);
+      if (url) {
+        Speaker.play([url], onDone);
+        return true;
+      }
+      Speaker.speak(name, { onDone });
+      return true;
+    }
+    if (onDone) onDone();
+    return false;
+  }
 
   const PRODUCT_INDEX = new Map(PRODUCTS.map((item) => [item.name, item]));
 
@@ -305,31 +336,6 @@
       };
       if (!playClip(key, fallbackText, done)) done();
     });
-  }
-
-  function orderText() {
-    const names = state.order.map((item) => item.product.name);
-    return `我要买${names.join("和")}，请帮我拿一下。`;
-  }
-
-  // 订单句用「我要买 + 商品名 + 和 + 商品名 + 请帮我拿一下」拼接；
-  // 任意一段语音缺失时整体回退系统语音，避免只读半句。
-  function speakOrder(onDone) {
-    if (typeof Speaker === "undefined") {
-      if (onDone) onDone();
-      return;
-    }
-    const parts = [clipUrl("orderLead")];
-    state.order.forEach((item, index) => {
-      if (index) parts.push(clipUrl("orderAnd"));
-      parts.push(clipUrl(item.product.audio));
-    });
-    parts.push(clipUrl("orderTail"));
-    if (parts.every(Boolean)) {
-      Speaker.play(parts, onDone);
-      return;
-    }
-    Speaker.speak(orderText(), { onDone });
   }
 
   // ---------- 出题 ----------
@@ -836,9 +842,11 @@
         if (my !== runId || !root) return;
         playClip("passerby", "有人路过小超市。");
       }, 1150);
-      // 接近终点时开始淡出
-      sidewalkAnimTimer = setTimeout(() => {
-        if (avatarEl) avatarEl.style.opacity = "0";
+      // 接近终点时开始淡出：用 later() 纳入 timers 集合，unmount 可与
+      // 下面的收尾定时器一并取消，避免双写 sidewalkAnimTimer 丢失句柄
+      later(() => {
+        if (my !== runId || !avatarEl) return;
+        avatarEl.style.opacity = "0";
       }, 1950);
       sidewalkAnimTimer = setTimeout(() => {
         if (my !== runId || !root) return;
@@ -859,7 +867,7 @@
   // 点击头像的询问语音：每个顾客都有预合成 mp3，优先播放；缺失时系统语音兜底
   function speakAskCustomer() {
     if (!state.customer) return;
-    const fallback = `问问这位${state.customer.name}想买什么？`;
+    const fallback = `帮这位${state.customer.name}挑选所需物品吧。`;
     playClip(state.customer.audio, fallback);
   }
 
@@ -950,9 +958,18 @@
     bubbleEl.classList.remove("is-open");
   }
 
-  // 点一次顾客展开订单，再点一次收起，方便收起后不挡柜台挑商品
+  // 点一次顾客展开订单，再点一次收起，方便收起后不挡柜台挑商品。
+  // 只在挑商品/作答阶段响应：入场行走期间点击会打开上一轮的旧订单气泡，
+  // 并提前置真 orderViewed 跳过首次引导，因此 intro 行走期间忽略点击。
   function onAvatarClick() {
     if (!root || !state.customer) return;
+    if (
+      state.phase !== "shop" &&
+      state.phase !== "checkout" &&
+      state.phase !== "ask"
+    ) {
+      return;
+    }
     if (isOrderVisible()) {
       closeBubble();
       return;
@@ -985,7 +1002,7 @@
       const node = `<li class="market-order-item${picked ? " is-filled" : ""}" data-name="${
         item.product.name
       }" role="button" aria-label="${item.product.name}">
-        <span class="market-order-icon" aria-hidden="true">${item.product.icon}</span>
+        <span class="market-order-icon" aria-hidden="true">${productIcon(item.product.name)}</span>
         <span class="market-order-hanzi">${item.product.name}</span>
         <span class="market-order-price">${item.price}${UNIT}</span>
         <span class="market-order-check" aria-hidden="true">✓</span>
@@ -1170,12 +1187,11 @@
         if (hinted.has(product.name) && !picked) classes.push("is-hint");
         return `<button type="button" class="${classes.join(" ")}" data-name="${
           product.name
-        }" data-sound="off" aria-label="${product.name}，${productPrice(product)}${UNIT}" style="--i:${Math.min(
-          index,
-          10
-        )}">
+        }" data-sound="off" aria-label="${product.name}，${productPrice(product)}${UNIT}"${
+          picked ? " disabled" : ""
+        } style="--i:${Math.min(index, 10)}">
           <span class="market-item-price">${productPrice(product)}${UNIT}</span>
-          <span class="market-item-icon" aria-hidden="true">${product.icon}</span>
+          <span class="market-item-icon" aria-hidden="true">${productIcon(product.name)}</span>
           <span class="market-item-name">${product.name}</span>
         </button>`;
       })
@@ -1208,7 +1224,7 @@
       .map(
         (item) =>
           `<span class="market-receipt-row" data-name="${item.product.name}">
-            <span class="market-receipt-icon" aria-hidden="true">${item.product.icon}</span>
+            <span class="market-receipt-icon" aria-hidden="true">${productIcon(item.product.name)}</span>
             <span class="market-receipt-name">${item.product.name}</span>
             <span class="market-receipt-price">${item.price}${UNIT}</span>
           </span>`
@@ -1354,6 +1370,8 @@
     // 清掉上一轮气泡高度过渡留下的内联样式，避免新气泡被固定高度/裁剪卡住
     bubbleResizeTimer = 0;
     bubbleResizing = false;
+    // 新一轮订单会变，先停掉上一轮的订单商品语音预取
+    stopOrderAudioPrefetch();
     if (bubbleEl) {
       bubbleEl.style.transition = "";
       bubbleEl.style.height = "";
@@ -1407,11 +1425,23 @@
 
       // 先换 DOM，再让 avatar 从端点走到柜台前
       // 顾客区从「等待顾客」的留空状态切回正常布局，头像随即走入场路线
+      // is-entering：行走期间先藏起名牌，等头像落到柜台前（done 回调）再淡入
       customerEl.classList.remove("is-waiting");
+      customerEl.classList.add("is-entering");
       renderCustomer();
       enterCustomer(fromLeft, () => {
         if (my !== runId || !root) return;
+        customerEl.classList.remove("is-entering");
+        // 名牌从 visibility:hidden 切回可见不会重播入场动画（行走期间动画已播完），
+        // 手动重启一次 market-name-in 淡入
+        if (customerNameEl) {
+          customerNameEl.style.animation = "none";
+          void customerNameEl.offsetWidth;
+          customerNameEl.style.animation = "";
+        }
         renderOrder();
+        // 订单已确定：逐个预取订单商品的名称语音（入场动画+孩子点顾客的缓冲内完成）
+        prefetchOrderAudios();
         renderShelf();
         setHint("顾客来啦，看看他要买什么…");
         if (shelfEl) shelfEl.classList.add("is-locked");
@@ -1449,7 +1479,7 @@
 
   // 点商品卡片时朗读商品名；onDone 用于最后一件读完后再进入"买齐"收尾
   function speakItemName(product, fallbackText, onDone) {
-    if (product && playClip(product.audio, fallbackText, onDone)) return;
+    if (product && speakProductName(product.name, onDone)) return;
     if (onDone) onDone();
   }
 
@@ -1507,7 +1537,8 @@
       return;
     }
 
-    speakItemName(product, name);
+    // 点错商品不读名称（干扰项没有预载语音，名称会被下一句「这个我不用哦」截停，
+    // 实际听不到），只播音效与提示
     state.wrongPicked = true;
     state.streak = 0;
     btn.classList.remove("is-wrong", "is-hint");
@@ -1557,8 +1588,13 @@
         if (!btn) continue;
         btn.classList.add("is-hint");
         setHint(`找一找${item.product.name}`);
-        playClip(item.product.audio, item.product.name);
-        await wait(1000);
+        // 等名称语音播完再读下一件（语音回调不触发时 2.5 秒兜底），
+        // 避免固定 1 秒间隔把 1.4~1.7s 的商品名截断
+        await Promise.race([
+          new Promise((resolve) => speakProductName(item.product.name, resolve)),
+          wait(2500),
+        ]);
+        await wait(180);
         btn.classList.remove("is-hint");
         await wait(120);
       }
@@ -1648,6 +1684,21 @@
   }
 
   // ---------- 答对收尾 ----------
+  // 答对夸奖语：praise1~praise6.mp3 每次随机播一条，音频缺失时系统语音也随机念一条
+  const PRAISES = [
+    "太棒了，你是最棒的小小售货员！",
+    "你真细心，把顾客要买的东西都挑对啦！",
+    "好厉害呀，小超市被你经营得越来越棒！",
+    "真能干，帮顾客把东西都买齐啦！",
+    "太了不起了，你算账又快又准！",
+    "为你鼓掌，今天的生意特别红火！",
+  ];
+
+  function playPraise() {
+    const i = Math.floor(Math.random() * PRAISES.length);
+    playClip(`praise${i + 1}`, PRAISES[i]);
+  }
+
   function onSuccess() {
     if (state.phase === "done") return;
     state.phase = "done";
@@ -1656,7 +1707,7 @@
     hideHelp();
     if (typeof Sound !== "undefined") Sound.play("correct");
     state.streak += 1;
-    playClip("praise", "太棒了，为你的服务点赞！");
+    playPraise();
     setHint("太棒啦，算对啦！", true);
     // 收入本轮硬币：总价多少飞多少枚，全部到达后统一累加并跳动显示
     if (!coinsFlyBusy && state.total > 0) {
@@ -1688,6 +1739,9 @@
   }
 
   // ---------- 欢迎语与资源预载 ----------
+  // 进入活动时进度条只预载活动语音与欢迎语；商品名称语音（礼物表 gifts/<名称>.mp3）
+  // 不在这里载——只有顾客要买的商品才需要朗读（干扰项点了只会提示答错），
+  // 等顾客进门、订单确定后再按礼物袋同款策略逐个预取订单商品语音。
   function preloadResources() {
     if (state.audioPrimed) return Promise.resolve();
     state.audioPrimed = true;
@@ -1715,6 +1769,42 @@
     return Resource.preload(urls, hasLoading ? h.updateLoading : undefined).then(done, done);
   }
 
+  // 订单商品语音逐个预取（礼物袋 prefetchGiftAudios 同款策略）：每 120ms 入队一个，
+  // 返回 stop 函数可随时中止；已缓存（blob 就绪）的自动跳过，重复调用不重复下载。
+  // 顾客入场动画约有 4 秒 + 孩子点顾客的缓冲，足够把订单内几个商品语音拉完；
+  // 万一没下完，Resource.resolveSrc 会在等 600ms 后直接播原始地址兜底。
+  let orderAudioPrefetchStop = null;
+  function stopOrderAudioPrefetch() {
+    if (orderAudioPrefetchStop) {
+      orderAudioPrefetchStop();
+      orderAudioPrefetchStop = null;
+    }
+  }
+  function prefetchOrderAudios() {
+    stopOrderAudioPrefetch();
+    if (typeof Resource === "undefined") return;
+    const urls = state.order
+      .map((item) => productAudioUrl(item.product.name))
+      .filter((u) => u && !Resource.getBlobUrl(u));
+    if (!urls.length) return;
+    let i = 0;
+    let timer = 0;
+    let stopped = false;
+    const next = () => {
+      if (stopped || i >= urls.length) return;
+      Resource.preload([urls[i++]]);
+      timer = setTimeout(next, 120);
+    };
+    next();
+    orderAudioPrefetchStop = () => {
+      stopped = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+    };
+  }
+
   function playEntry(onDone) {
     if (state.entryActivated) {
       if (onDone) onDone();
@@ -1736,7 +1826,7 @@
       Speaker.playMarketWelcome((host && host.name) || "", onDone);
     if (!played && typeof Speaker !== "undefined") {
       const who = host && host.name ? host.name + "，" : "小朋友，";
-      Speaker.speak(who + "欢迎来我的小超市！", { onDone });
+      Speaker.speak(who + "超市开业了，努力工作哟~", { onDone });
     } else if (!played && onDone) {
       onDone();
     }
@@ -1892,7 +1982,7 @@
         void row.offsetWidth;
         row.classList.add("is-pulse");
       }
-      playClip(item.product.audio, item.product.name);
+      speakProductName(item.product.name);
     });
     optionsEl.addEventListener("click", (event) => {
       const btn = event.target.closest(".market-option");
@@ -1932,6 +2022,8 @@
     }
     window.removeEventListener("resize", scheduleRelayout);
     window.removeEventListener("orientationchange", scheduleRelayout);
+    // 退出活动时停掉订单商品语音的后台预取，避免下载阻塞宿主后续操作
+    stopOrderAudioPrefetch();
     if (flyLayerEl) flyLayerEl.innerHTML = "";
     if (host && typeof host.hideLoading === "function") host.hideLoading();
     if (typeof Speaker !== "undefined") Speaker.stop();

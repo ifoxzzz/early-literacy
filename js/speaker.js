@@ -265,7 +265,7 @@ const Speaker = {
     return true;
   },
 
-  // 进入「我的小超市」活动：播报「XXX，欢迎来我的小超市！」
+  // 进入「我的小超市」活动：播报「XXX，超市开业了，努力工作哟~」
   marketWelcomeFile(name) {
     if (this.hasUserAudio(name)) {
       const rel = `${this.userDir(name)}marketWelcome.mp3`;
